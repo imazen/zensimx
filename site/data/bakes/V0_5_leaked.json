@@ -2,12 +2,12 @@
   "label": "V0_5_leaked",
   "eval_log_path": "/tmp/zensim_loop/v0_5_shipped_full_eval.log",
   "bake": {
-    "path": "/home/lilith/work/zen/zensim/zensim/weights/v0_5_2026-05-11.bin",
+    "path": "/home/lilith/work/zen/zensim/zensim/weights/archive/v0_5_2026-05-11.bin",
     "md5": "0133d1653ca58ac6bd1669b6c421e5bd",
     "size_bytes": 119812
   },
   "train_csv": "/mnt/v/output/zensim/synthetic-v2/training_safe_synthetic.csv",
-  "notes": "Currently shipping; trained on leaked CSV (12% of pairs leaked from CID22 holdout)",
+  "notes": "Archived; trained on leaked CSV (11.77% training pairs near-duplicates of CID22 holdout)",
   "aggregate": {
     "KADIK10k": {
       "n": 10125,
