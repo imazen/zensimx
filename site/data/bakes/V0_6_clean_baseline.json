@@ -6,8 +6,8 @@
     "md5": "f660457037152a1e1d2f95de0034cb96",
     "size_bytes": 119812
   },
-  "train_csv": "/mnt/v/output/zensim/synthetic-v2/training_safe_synthetic_perceptual_clean.csv",
-  "notes": "Honest baseline post-cleaning; seed=42 (V0_5 default)",
+  "train_csv": null,
+  "notes": "Honest seed=42 baseline post-cleaning",
   "aggregate": {
     "KADIK10k": {
       "n": 10125,
