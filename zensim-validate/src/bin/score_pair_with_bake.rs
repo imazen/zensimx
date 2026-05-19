@@ -233,12 +233,16 @@ fn main() -> ExitCode {
     let mut bake_post: String = "clamp".to_string();
     let mut ref_path: Option<PathBuf> = None;
     let mut dist_path: Option<PathBuf> = None;
+    let mut dump_features_to: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--bake" => bake = Some(args.next().expect("--bake VALUE").into()),
             "--bake-post" => bake_post = args.next().expect("--bake-post VALUE"),
             "--ref" => ref_path = Some(args.next().expect("--ref VALUE").into()),
             "--dist" => dist_path = Some(args.next().expect("--dist VALUE").into()),
+            "--dump-features-to" => {
+                dump_features_to = Some(args.next().expect("--dump-features-to VALUE").into());
+            }
             other => {
                 eprintln!("unknown arg: {other}");
                 return ExitCode::FAILURE;
@@ -264,6 +268,27 @@ fn main() -> ExitCode {
     let result =
         compute_zensim_with_config(&src_pixels, &dst_pixels, w, h, config).expect("zensim compute");
     let features: Vec<f64> = result.features().to_vec();
+
+    // EVAL-ACCEL bit-exact verification helper: optionally dump the
+    // computed feature vector in the predict_features_with_bake wire
+    // format so the two binaries can be cross-checked on the exact
+    // same numeric input.
+    if let Some(path) = &dump_features_to {
+        let n_features = features.len();
+        let mut buf = Vec::with_capacity(8 + n_features * 4);
+        buf.extend_from_slice(&(n_features as u32).to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes()); // n_rows
+        for &v in &features {
+            buf.extend_from_slice(&(v as f32).to_le_bytes());
+        }
+        std::fs::write(path, &buf).expect("write --dump-features-to");
+        eprintln!(
+            "dumped {} features ({} bytes) to {}",
+            n_features,
+            buf.len(),
+            path.display()
+        );
+    }
 
     // Load bake.
     let bake_bytes = std::fs::read(&bake).expect("read bake");
