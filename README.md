@@ -1,4 +1,4 @@
-# zensim [![CI](https://img.shields.io/github/actions/workflow/status/imazen/zensim/ci.yml?style=flat-square)](https://github.com/imazen/zensim/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/zensim?style=flat-square)](https://crates.io/crates/zensim) [![lib.rs](https://img.shields.io/crates/v/zensim?style=flat-square&label=lib.rs&color=blue)](https://lib.rs/crates/zensim) [![docs.rs](https://img.shields.io/docsrs/zensim?style=flat-square)](https://docs.rs/zensim) [![license](https://img.shields.io/crates/l/zensim?style=flat-square)](https://github.com/imazen/zensim#license)
+# zensim [![CI](https://img.shields.io/github/actions/workflow/status/imazen/zensim/ci.yml?style=flat-square&label=CI)](https://github.com/imazen/zensim/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/zensim?style=flat-square)](https://crates.io/crates/zensim) [![lib.rs](https://img.shields.io/crates/v/zensim?style=flat-square&label=lib.rs&color=blue)](https://lib.rs/crates/zensim) [![docs.rs](https://img.shields.io/docsrs/zensim?style=flat-square)](https://docs.rs/zensim) [![MSRV](https://img.shields.io/badge/MSRV-1.93-blue?style=flat-square)](https://doc.rust-lang.org/cargo/reference/manifest.html#the-rust-version-field) [![license](https://img.shields.io/crates/l/zensim?style=flat-square)](#license)
 
 Perceptual image similarity in 22 ms at 1080p. 18x faster than C++ SSIMULACRA2 at 4K.
 
@@ -6,6 +6,7 @@ Built on the same psychovisual foundations as SSIMULACRA2 and butteraugli — mu
 
 **Interactive chart exploration**: <https://imazen.github.io/zensim/> — scatter zensim / fast-ssim2 / butteraugli against human MOS across CID22 / KADID / TID / AIC corpora, filter by codec + version, with per-band SROCC tables and step-5 (20-bin) breakdowns.
 
+<!-- crates.io:skip-start -->
 ## Speed
 
 AMD Ryzen 9 7950X 16C/32T (WSL2), synthetic gradient images, no I/O, pre-allocated buffers. zensim and ssimulacra2-rs use rayon (all cores); C++ libjxl, fast-ssim2, and butteraugli-rs are single-threaded. Enabling rayon for fast-ssim2 and butteraugli-rs made them slower at small sizes due to thread-pool overhead, so they're benchmarked single-threaded. Median of 100 samples via criterion.
@@ -29,10 +30,14 @@ AMD Ryzen 9 7950X 16C/32T (WSL2), synthetic gradient images, no I/O, pre-allocat
 Single-threaded zensim is 4x faster than C++ libjxl SSIMULACRA2. Multi-threaded at 4K: 18x.
 
 Reproduce: `cargo bench -p zensim-bench --bench bench_compare` (C++ libjxl FFI requires a local libjxl build; set `LIBJXL_DIR` or let the build script auto-clone it)
+<!-- crates.io:skip-end -->
 
 ## Correlation with human perception
 
-Full Mohammadi 2025 stat panel against three independent human-rated image quality databases that v0.3 did NOT train on. KADID-10k and TID2013 are excluded because v0.3's recovery-phase-4 retrain included them as training groups — they're no longer fair holdouts. Higher SROCC + PLCC + KROCC + PWRC is better; lower OR + Z-RMSE is better.
+Full Mohammadi 2025 stat panel against three independent human-rated image quality databases that v0.3 did NOT train on. KADID-10k and TID2013 are excluded because v0.3's recovery-phase-4 retrain included them as training groups — they're no longer fair holdouts. On the **CID22** codec-compression holdout, profile `A` reaches SROCC ≈ 0.86 (fast-ssim2: 0.89) while spending the full 0–100 dial with JND landing at score 60 — the property that matters for codec quality targeting.
+
+<!-- crates.io:skip-start -->
+Higher SROCC + PLCC + KROCC + PWRC is better; lower OR + Z-RMSE is better.
 
 ### CID22 — codec compression artifacts (n=4,292, sacred holdout)
 
@@ -148,8 +153,14 @@ cargo run --release -p zensim-validate -- --dataset ./datasets/kadid10k --format
 Look for `Raw dist corr: SROCC=...` in the output — that's the raw distance SROCC reported above. The `SROCC (Spearman)` line uses mapped scores, which are lower for KADID and TID due to score clamping at 0 (35% of KADID scores clamp).
 
 </details>
+<!-- crates.io:skip-end -->
 
 ## Quick start
+
+```toml
+[dependencies]
+zensim = "0.3"
+```
 
 ```rust
 use zensim::{Zensim, ZensimProfile, RgbSlice};
@@ -194,7 +205,7 @@ pub fn compute(
 ) -> Result<ZensimResult, zensim::ZensimError>
 ```
 
-`ZensimError` is a `#[non_exhaustive]` enum (so match it with a `_` arm) — the variants `compute` can return are `DimensionMismatch`, `ImageTooSmall`, and `ImageTooLarge` (dimensions exceed the `Zensim::with_max_pixels` cap, or `width × height` overflows `usize` on 32-bit / wasm32). HDR-flagged sources (`ImageSource::is_hdr` returns `true`) are refused with `HdrInputRequiresPuPath` — score HDR via the PU21 front-end (`Zensim::compute_pu_linear`, fed absolute-luminance linear RGB in cd/m²) instead. On success, `ZensimResult::score()` is the `0..100` similarity; `raw_distance()`, `approx_ssim2()`, `approx_dssim()`, and `approx_butteraugli()` are also available (see "What the score means").
+`ZensimError` is a `#[non_exhaustive]` enum (so match it with a `_` arm) — the variants `compute` can return are `DimensionMismatch`, `ImageTooSmall`, and `ImageTooLarge` (dimensions exceed the configured `max_pixels` cap — **120 MP by default** since #49; tighten it with `Zensim::with_max_pixels`, or pass `with_max_pixels(usize::MAX)` to opt out for trusted input — or `width × height` overflows `usize` on 32-bit / wasm32). HDR-flagged sources (`ImageSource::is_hdr` returns `true`) are refused with `HdrInputRequiresPuPath` — score HDR via the PU21 front-end (`Zensim::compute_pu_linear`, fed absolute-luminance linear RGB in cd/m²) instead. On success, `ZensimResult::score()` is the `0..100` similarity; `raw_distance()`, `approx_ssim2()`, `approx_dssim()`, and `approx_butteraugli()` are also available (see "What the score means").
 
 ### Strided / padded rows
 
@@ -238,7 +249,7 @@ Format mapping is automatic: RGBX/BGRX becomes opaque, premultiplied alpha is un
 
 ## Target-score CLI (`zensim-target`)
 
-The [`zensim-target`](zensim-target/README.md) workspace crate is the
+The [`zensim-target`](https://github.com/imazen/zensim/blob/main/zensim-target/README.md) workspace crate is the
 runtime side of the "user-facing quality dial" goal. Given an input
 image and a target zensim score, it picks the codec quality knob via
 binary search:
@@ -252,7 +263,7 @@ cargo run --release -p zensim-target -- input.png \
 Supported codecs: `zenjpeg`, `zenwebp`, `zenavif` (wired and
 demonstrated); `zenpng` (lossless, single probe); `zenjxl`
 (encode-only in v0.1, decode plumbing pending). Demo matrix at
-[`benchmarks/zensim_target_demo_2026-05-18.md`](benchmarks/zensim_target_demo_2026-05-18.md):
+[`benchmarks/zensim_target_demo_2026-05-18.md`](https://github.com/imazen/zensim/blob/main/benchmarks/zensim_target_demo_2026-05-18.md):
 33 / 36 cells converged within ±1.5 score units, median 5 iterations.
 
 `zensim-target` is **AGPL-3.0-only** because it links the AGPL zen
@@ -285,7 +296,7 @@ JPEG quality mapping accuracy is ±7 quality units MAE — individual images var
 
 ## Regression testing
 
-[**zensim-regress**](zensim-regress/README.md) tracks pixel output across platforms and dependency updates. Hash-based checksums for fast exact matches; perceptual comparison with forensic evidence when hashes diverge. Amplified diff images, error classification, architecture-specific tolerances, CI manifests, and HTML reports.
+[**zensim-regress**](https://github.com/imazen/zensim/blob/main/zensim-regress/README.md) tracks pixel output across platforms and dependency updates. Hash-based checksums for fast exact matches; perceptual comparison with forensic evidence when hashes diverge. Amplified diff images, error classification, architecture-specific tolerances, CI manifests, and HTML reports.
 
 ```rust
 use zensim_regress::checksums::{ChecksumManager, CheckResult};
@@ -296,7 +307,7 @@ let result = mgr.check_pixels("resize", "bicubic", "200x200",
 assert!(result.passed(), "{result}");
 ```
 
-Run with `UPDATE_CHECKSUMS=1` to create baselines. See the [zensim-regress guide](zensim-regress/README.md) for the full workflow.
+Run with `UPDATE_CHECKSUMS=1` to create baselines. See the [zensim-regress guide](https://github.com/imazen/zensim/blob/main/zensim-regress/README.md) for the full workflow.
 
 ## Batch comparison
 
@@ -350,6 +361,7 @@ The historical `PreviewV0_4` / `PreviewV0_5*` SOTA-trail variants, `A_Phone`, an
 | `custom-profiles` | no | `ZensimProfile::Custom` + `ProfileParams::builder()` for externally-defined bakes |
 | `streaming_strips_oom` | no | Un-ignores the ~500 MB 80 MP streaming OOM-relief integration test |
 
+<!-- crates.io:skip-start -->
 ## Downloading evaluation datasets
 
 To reproduce the SROCC numbers above, you need the three human-rated datasets. All are freely available for research use.
@@ -371,13 +383,14 @@ To reproduce the SROCC numbers above, you need the three human-rated datasets. A
 49 validation reference images, 4,292 distorted (6 codecs, medium-to-lossless quality). Download the validation set. Expected structure: `CID22_validation_set.csv`, `original/`, and `compressed/` in the same directory. CC BY-SA 4.0.
 
 *Jon Sneyers et al., "CID22: A Large-Scale Subjective Quality Assessment for Lossy Image Compression," 2024.*
+<!-- crates.io:skip-end -->
 
 ## Workspace
 
 | Crate | Description |
 |-------|-------------|
 | [`zensim`](https://crates.io/crates/zensim) | Metric library |
-| [`zensim-regress`](https://crates.io/crates/zensim-regress) | Visual regression testing ([guide](zensim-regress/README.md)) |
+| [`zensim-regress`](https://crates.io/crates/zensim-regress) | Visual regression testing ([guide](https://github.com/imazen/zensim/blob/main/zensim-regress/README.md)) |
 | `zensim-experimental` | Historical / research profiles via the `Custom` extension point (unpublished) |
 | `zensim-validate` | Evaluation and training CLI (internal) |
 | `zensim-bench` | Comparative benchmarks (standalone root, sibling-dep) |
@@ -387,85 +400,92 @@ To reproduce the SROCC numbers above, you need the three human-rated datasets. A
 
 Rust 1.93.0 (2024 edition).
 
-## Image tech I maintain
-
-| | |
-|:--|:--|
-| State of the art codecs* | [zenjpeg] · [zenpng] · [zenwebp] · [zengif] · [zenavif] ([rav1d-safe] · [zenrav1e] · [zenavif-parse] · [zenavif-serialize]) · [zenjxl] ([jxl-encoder] · [zenjxl-decoder]) · [zentiff] · [zenbitmaps] · [heic] · [zenraw] · [zenpdf] · [ultrahdr] · [mozjpeg-rs] · [webpx] |
-| Compression | [zenflate] · [zenzop] |
-| Processing | [zenresize] · [zenfilters] · [zenquant] · [zenblend] |
-| Metrics | **zensim** · [fast-ssim2] · [butteraugli] · [resamplescope-rs] · [codec-eval] · [codec-corpus] |
-| Pixel types & color | [zenpixels] · [zenpixels-convert] · [linear-srgb] · [garb] |
-| Pipeline | [zenpipe] · [zencodec] · [zencodecs] · [zenlayout] · [zennode] |
-| ImageResizer | [ImageResizer] (C#) — 24M+ NuGet downloads across all packages |
-| [Imageflow][] | Image optimization engine (Rust) — [.NET][imageflow-dotnet] · [node][imageflow-node] · [go][imageflow-go] — 9M+ NuGet downloads across all packages |
-| [Imageflow Server][] | [The fast, safe image server](https://www.imazen.io/) (Rust+C#) — 552K+ NuGet downloads, deployed by Fortune 500s and major brands |
-
-<sub>* as of 2026</sub>
-
-### General Rust awesomeness
-
-[archmage] · [magetypes] · [enough] · [whereat] · [zenbench] · [cargo-copter]
-
-[And other projects](https://www.imazen.io/open-source) · [GitHub @imazen](https://github.com/imazen) · [GitHub @lilith](https://github.com/lilith) · [lib.rs/~lilith](https://lib.rs/~lilith) · [NuGet](https://www.nuget.org/profiles/imazen) (over 30 million downloads / 87 packages)
-
-[zenjpeg]: https://crates.io/crates/zenjpeg
-[zenpng]: https://crates.io/crates/zenpng
-[zenwebp]: https://crates.io/crates/zenwebp
-[zengif]: https://crates.io/crates/zengif
-[zenavif]: https://crates.io/crates/zenavif
-[rav1d-safe]: https://crates.io/crates/rav1d-safe
-[zenrav1e]: https://crates.io/crates/zenrav1e
-[zenavif-parse]: https://crates.io/crates/zenavif-parse
-[zenavif-serialize]: https://crates.io/crates/zenavif-serialize
-[zenjxl]: https://crates.io/crates/zenjxl
-[jxl-encoder]: https://crates.io/crates/jxl-encoder
-[zenjxl-decoder]: https://crates.io/crates/zenjxl-decoder
-[zentiff]: https://crates.io/crates/zentiff
-[zenbitmaps]: https://crates.io/crates/zenbitmaps
-[heic]: https://crates.io/crates/heic
-[zenraw]: https://crates.io/crates/zenraw
-[zenpdf]: https://crates.io/crates/zenpdf
-[ultrahdr]: https://crates.io/crates/ultrahdr
-[mozjpeg-rs]: https://crates.io/crates/mozjpeg-rs
-[webpx]: https://crates.io/crates/webpx
-[zenflate]: https://crates.io/crates/zenflate
-[zenzop]: https://crates.io/crates/zenzop
-[zenresize]: https://crates.io/crates/zenresize
-[zenfilters]: https://crates.io/crates/zenfilters
-[zenquant]: https://crates.io/crates/zenquant
-[zenblend]: https://crates.io/crates/zenblend
-[fast-ssim2]: https://crates.io/crates/fast-ssim2
-[butteraugli]: https://crates.io/crates/butteraugli
-[resamplescope-rs]: https://crates.io/crates/resamplescope-rs
-[codec-eval]: https://crates.io/crates/codec-eval
-[codec-corpus]: https://crates.io/crates/codec-corpus
-[zenpixels]: https://crates.io/crates/zenpixels
-[zenpixels-convert]: https://crates.io/crates/zenpixels-convert
-[linear-srgb]: https://crates.io/crates/linear-srgb
-[garb]: https://crates.io/crates/garb
-[zenpipe]: https://crates.io/crates/zenpipe
-[zencodec]: https://crates.io/crates/zencodec
-[zencodecs]: https://crates.io/crates/zencodecs
-[zenlayout]: https://crates.io/crates/zenlayout
-[zennode]: https://crates.io/crates/zennode
-[ImageResizer]: https://imageresizing.net
-[Imageflow]: https://github.com/imazen/imageflow
-[imageflow-dotnet]: https://www.nuget.org/packages/Imageflow.AllPlatforms
-[imageflow-node]: https://www.npmjs.com/package/@imazen/imageflow-node
-[imageflow-go]: https://github.com/imazen/imageflow-go
-[Imageflow Server]: https://github.com/imazen/imageflow-dotnet-server
-[archmage]: https://crates.io/crates/archmage
-[magetypes]: https://crates.io/crates/magetypes
-[enough]: https://crates.io/crates/enough
-[whereat]: https://crates.io/crates/whereat
-[zenbench]: https://crates.io/crates/zenbench
-[cargo-copter]: https://crates.io/crates/cargo-copter
-
 ## License
 
-[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)
+[MIT](https://github.com/imazen/zensim/blob/main/LICENSE-MIT) OR [Apache-2.0](https://github.com/imazen/zensim/blob/main/LICENSE-APACHE)
 
 ## AI-Generated Code Notice
 
 Developed with Claude (Anthropic). Not all code manually reviewed. Review critical paths before production use.
+
+## Image tech I maintain
+
+| | |
+|:--|:--|
+| **Codecs** ¹ | [zenjpeg] · [zenpng] · [zenwebp] · [zengif] · [zenavif] · [zenjxl] · [zenbitmaps] · [heic] · [zentiff] · [zenpdf] · [zensvg] · [zenjp2] · [zenraw] · [ultrahdr] |
+| Codec internals | [zenjxl-decoder] · [jxl-encoder] · [zenrav1e] · [rav1d-safe] · [zenavif-parse] · [zenavif-serialize] |
+| Compression | [zenflate] · [zenzop] · [zenzstd] |
+| Processing | [zenresize] · [zenquant] · [zenblend] · [zenfilters] · [zensally] · [zentone] |
+| Pixels & color | [zenpixels] · [zenpixels-convert] · [linear-srgb] · [garb] |
+| Pipeline & framework | [zenpipe] · [zencodec] · [zencodecs] · [zenlayout] · [zennode] · [zenwasm] · [zentract] |
+| Metrics | **zensim** · [fast-ssim2] · [butteraugli] · [zenmetrics] · [resamplescope-rs] |
+| Pickers & ML | [zenanalyze] · [zenpredict] · [zenpicker] |
+| Products | [Imageflow] image engine ([.NET][imageflow-dotnet] · [Node][imageflow-node] · [Go][imageflow-go]) · [Imageflow Server] · [ImageResizer] (C#) |
+
+<sub>¹ pure-Rust, `#![forbid(unsafe_code)]` codecs, as of 2026</sub>
+
+### General Rust awesomeness
+
+[zenbench] · [archmage] · [magetypes] · [enough] · [whereat] · [cargo-copter]
+
+[Open source](https://www.imazen.io/open-source) · [@imazen](https://github.com/imazen) · [@lilith](https://github.com/lilith) · [lib.rs/~lilith](https://lib.rs/~lilith)
+
+[zenjpeg]: https://github.com/imazen/zenjpeg
+[zenpng]: https://github.com/imazen/zenpng
+[zenwebp]: https://github.com/imazen/zenwebp
+[zengif]: https://github.com/imazen/zengif
+[zenavif]: https://github.com/imazen/zenavif
+[zenjxl]: https://github.com/imazen/zenjxl
+[zenbitmaps]: https://github.com/imazen/zenbitmaps
+[heic]: https://github.com/imazen/heic
+[zentiff]: https://github.com/imazen/zentiff
+[zenpdf]: https://github.com/imazen/zenpdf
+[zensvg]: https://github.com/imazen/zenextras
+[zenjp2]: https://github.com/imazen/zenextras
+[zenraw]: https://github.com/imazen/zenraw
+[ultrahdr]: https://github.com/imazen/ultrahdr
+[zenjxl-decoder]: https://github.com/imazen/zenjxl-decoder
+[jxl-encoder]: https://github.com/imazen/jxl-encoder
+[zenrav1e]: https://github.com/imazen/zenrav1e
+[rav1d-safe]: https://github.com/imazen/rav1d-safe
+[zenavif-parse]: https://github.com/imazen/zenavif-parse
+[zenavif-serialize]: https://github.com/imazen/zenavif-serialize
+[zenflate]: https://github.com/imazen/zenflate
+[zenzop]: https://github.com/imazen/zenzop
+[zenzstd]: https://github.com/imazen/zenzstd
+[zenresize]: https://github.com/imazen/zenresize
+[zenquant]: https://github.com/imazen/zenquant
+[zenblend]: https://github.com/imazen/zenblend
+[zenfilters]: https://github.com/imazen/zenfilters
+[zensally]: https://github.com/imazen/zensally
+[zentone]: https://github.com/imazen/zentone
+[zenpixels]: https://github.com/imazen/zenpixels
+[zenpixels-convert]: https://github.com/imazen/zenpixels
+[linear-srgb]: https://github.com/imazen/linear-srgb
+[garb]: https://github.com/imazen/garb
+[zenpipe]: https://github.com/imazen/zenpipe
+[zencodec]: https://github.com/imazen/zencodec
+[zencodecs]: https://github.com/imazen/zencodecs
+[zenlayout]: https://github.com/imazen/zenlayout
+[zennode]: https://github.com/imazen/zennode
+[zenwasm]: https://github.com/imazen/zenwasm
+[zentract]: https://github.com/imazen/zentract
+[fast-ssim2]: https://github.com/imazen/fast-ssim2
+[butteraugli]: https://github.com/imazen/butteraugli
+[zenmetrics]: https://github.com/imazen/zenmetrics
+[resamplescope-rs]: https://github.com/imazen/resamplescope-rs
+[zenanalyze]: https://github.com/imazen/zenanalyze
+[zenpredict]: https://github.com/imazen/zenanalyze
+[zenpicker]: https://github.com/imazen/zenanalyze
+[zenbench]: https://github.com/imazen/zenbench
+[archmage]: https://github.com/imazen/archmage
+[magetypes]: https://github.com/imazen/archmage
+[enough]: https://github.com/imazen/enough
+[whereat]: https://github.com/lilith/whereat
+[cargo-copter]: https://github.com/imazen/cargo-copter
+[Imageflow]: https://github.com/imazen/imageflow
+[Imageflow Server]: https://github.com/imazen/imageflow-dotnet-server
+[ImageResizer]: https://github.com/imazen/resizer
+[imageflow-dotnet]: https://github.com/imazen/imageflow-dotnet
+[imageflow-node]: https://github.com/imazen/imageflow-node
+[imageflow-go]: https://github.com/imazen/imageflow-go
