@@ -107,7 +107,6 @@ fn parse_profile(s: &str) -> Result<ZensimProfile> {
         "v0_2" | "v02" | "preview-v0.2" | "previewv0_2" => ZensimProfile::PreviewV0_2,
         "a" | "zensim-a" => ZensimProfile::A,
         "b" | "zensim-b" | "codec-target" | "codec_target" => ZensimProfile::codec_target(),
-        "bhdr" | "b-hdr" | "zensim-b-hdr" => ZensimProfile::BHdr,
         "c" | "zensim-c" => ZensimProfile::C,
         "chdr" | "c-hdr" | "zensim-c-hdr" => ZensimProfile::CHdr,
         "d" | "zensim-d" => ZensimProfile::D,

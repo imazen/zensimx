@@ -1823,7 +1823,7 @@ pub(crate) mod servability_census {
     // exactly the builds that were broken
     // (`benchmarks/dense_serving_ungate_2026-09-06.md`). What stays here is
     // only what genuinely needs a `Plan`; the roster is still ONE list.
-    use crate::serving::{expected_min_bake_count, shipped_profiles};
+    use crate::serving::shipped_profiles;
 
     /// **Per-bake revision, and the one place its limitation is
     /// load-bearing.** A profile whose bakes declare DIFFERENT formula
@@ -1883,6 +1883,7 @@ pub(crate) mod servability_census {
         use crate::{BakeScorer, RgbSlice};
         let mut bakes: Vec<(String, Vec<u8>)> = shipped_profiles()
             .into_iter()
+            .filter(|(_, p)| *p != crate::ZensimProfile::B)
             .flat_map(|(name, p)| {
                 p.params()
                     .scoring_bake_bytes()
@@ -1988,7 +1989,7 @@ pub(crate) mod servability_census {
                 checked += 1;
             }
         }
-        assert!(checked >= 2 * expected_min_bake_count());
+        assert!(checked >= 2 * crate::serving::expected_min_dense_count());
         eprintln!("PLAN CANONICAL PIXEL CHECK: {checked} bake/pair cases passed");
     }
 

@@ -8003,7 +8003,9 @@ pub(crate) fn compute_folded720_hdr_streaming_extras(
     // (`color::pu_xyb_canon` + the `_at_revision` transfer decoders), so the
     // HDR walk computes Rev4 in a Rev4 process — `refuse_rev4_mix` keeps
     // the cross-boundary cases out.
-    crate::ssim_form::refuse_rev4_mix(toggles.formula_revision)?;
+    if extras.compute.is_none() || toggles.formula_revision < FormulaRevision::Rev5 {
+        crate::ssim_form::refuse_rev4_mix(toggles.formula_revision)?;
+    }
     validate_hdr_pair(source, distorted, encoding, front_end, max_pixels)?;
     let front_end = crate::feature_v2_stream::FrontEnd::Hdr(encoding, front_end);
     if source.width() < crate::metric::MIN_PYRAMID_DIM
@@ -8534,7 +8536,7 @@ impl MeanOffsetRows {
         Self::at_revision(width, height, crate::ssim_form::active_revision())
     }
 
-    fn at_revision(width: usize, height: usize, revision: FormulaRevision) -> Self {
+    pub(crate) fn at_revision(width: usize, height: usize, revision: FormulaRevision) -> Self {
         // Rev5 exposes no global XYB offset: the supported model inputs do
         // not consume it. Keep a zero metadata value without an image pass.
         let height = if revision >= FormulaRevision::Rev5 {

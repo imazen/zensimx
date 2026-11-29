@@ -746,44 +746,31 @@ mod skip_policy_tests {
     /// them. This is the "no silent behaviour change" half of the contract,
     /// stated as a fact about the bakes rather than as an intention.
     #[test]
-    fn shipped_profiles_read_the_pool_block_so_skipping_is_a_no_op() {
-        // A one-element list today; it exists so a second shipped profile is a
-        // one-line addition rather than a copy-paste of the body.
-        #[allow(clippy::single_element_loop)]
-        for p in [ZensimProfile::BHdr] {
-            let (params, config) = cfg_for(p);
-            assert_eq!(
-                score_pool_mode(params, &config, true),
-                V1PoolsMode::Full,
-                "{p} resolved to a skipping mode — its bake reads f228..372"
-            );
-            assert_eq!(score_pool_mode(params, &config, false), V1PoolsMode::Full);
-        }
+    fn score_pool_mode_respects_skip_unread_flag() {
+        let (params, config) = cfg_for(ZensimProfile::A);
+        assert_eq!(score_pool_mode(params, &config, false), V1PoolsMode::Full);
+        assert_eq!(score_pool_mode(params, &config, true), V1PoolsMode::Peaks);
     }
 
-    /// The skip is opt-in: with `skip_unread == false` the answer is `Full`
-    /// no matter what the bake looks like.
+    /// The skip is opt-in on v1 profiles: with `skip_unread == false` the answer
+    /// is `Full`, and opting in narrows `PreviewV0_2` to `Peaks`.
     #[test]
     fn skipping_is_off_by_default() {
-        let z = crate::Zensim::new(ZensimProfile::BHdr);
+        let z = crate::Zensim::new(ZensimProfile::PreviewV0_2);
         assert_eq!(z.score_pool_mode(), V1PoolsMode::Full);
         assert_eq!(
             z.clone()
                 .with_unread_feature_skipping(true)
                 .score_pool_mode(),
-            V1PoolsMode::Full,
-            "B reads the block, so even opted-in it must compute it"
+            V1PoolsMode::Peaks,
         );
     }
 
-    /// The read-set derivation itself, against the shipped B bake — the
-    /// numbers `zensim-validate`'s `bake_block_profile` reports for the same
-    /// bytes (v1_peaks 26 used / v1_masked 10 / v1_iw 13, 2026-08-31).
     #[test]
-    fn bake_pool_need_matches_the_block_profile_tool_on_shipped_b() {
-        let params = ZensimProfile::B.params();
+    fn bake_pool_need_matches_the_block_profile_tool_on_shipped_a() {
+        let params = ZensimProfile::A.params();
         let bytes: Vec<&'static [u8]> = params.scoring_bake_bytes().collect();
-        assert_eq!(bytes.len(), 1, "B forwards exactly one bake");
+        assert_eq!(bytes.len(), 1, "A forwards exactly one bake");
         let need = cached_bake_pool_need(bytes[0]);
         assert_eq!(
             need,
@@ -809,7 +796,7 @@ mod skip_policy_tests {
     fn a_fired_skip_leaves_raw_distance_bit_identical() {
         use crate::feature_v2::V2Scratch;
         use crate::source::RgbSlice;
-        let params = ZensimProfile::B.params();
+        let params = ZensimProfile::PreviewV0_2.params();
         for &(w, h) in &[
             (96usize, 64usize),
             (200, 150),
@@ -819,6 +806,9 @@ mod skip_policy_tests {
         ] {
             for &parallel in &[false, true] {
                 let mut config = crate::metric::config_from_params(params, parallel);
+                config.compute_all_features = true;
+                config.extended_features = true;
+                config.compute_iw_features = true;
                 config.allow_multithreading = parallel;
                 let src = crate::feature_v2::tests::textured_image(w, h, 7);
                 let dst = crate::feature_v2::tests::quantize_distort(&src, w, h);
@@ -888,10 +878,13 @@ mod skip_policy_tests {
     fn a_fired_skip_is_score_neutral_on_the_ref_cached_entry() {
         use crate::feature_v2::V2Scratch;
         use crate::source::RgbSlice;
-        let params = ZensimProfile::B.params();
+        let params = ZensimProfile::PreviewV0_2.params();
         for &(w, h) in &[(96usize, 64usize), (200, 150), (256, 256), (577, 385)] {
             for &parallel in &[false, true] {
                 let mut config = crate::metric::config_from_params(params, parallel);
+                config.compute_all_features = true;
+                config.extended_features = true;
+                config.compute_iw_features = true;
                 config.allow_multithreading = parallel;
                 let src = crate::feature_v2::tests::textured_image(w, h, 7);
                 let dst = crate::feature_v2::tests::quantize_distort(&src, w, h);

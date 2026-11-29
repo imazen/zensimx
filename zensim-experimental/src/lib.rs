@@ -6,10 +6,10 @@
 //! These profiles and their trained MLP bakes were moved out of the
 //! published `zensim` crate to keep its download size and permanent API
 //! surface minimal. The published `zensim` keeps only the shipping profile
-//! `A` (plus the `Custom` extension point). Everything else — the
+//! `A` and `B` (plus the `Custom` extension point). Everything else — the
 //! back-compat linear `PreviewV0_2` (reconstructed via [`preview_v0_2`]),
 //! the `PreviewV0_4` D2 ensemble, the whole `PreviewV0_5*` SOTA-trail
-//! matrix, `A_Phone`, `LinearBounded`, and `PreviewV0_5Linear` — lives
+//! matrix, `LinearBounded`, and `PreviewV0_5Linear` — lives
 //! here. (The linear `PreviewV0_1` profile was dropped: its weight vector
 //! was removed from `zensim` and no research tooling here needs it.)
 //!
@@ -110,16 +110,10 @@ mod bakes {
     pub fn compression_v3_calibrated() -> &'static [u8] {
         include_bytes!("../weights/v_compression_v3_per_codec_2026-05-20.bin")
     }
-    // Cell 5 linear + A_Phone display target.
+    // Cell 5 linear.
     pub fn cell5_linear() -> &'static [u8] {
         include_bytes!("../weights/v02_372feat_cell5_2026-05-28.bin")
     }
-    pub fn a_phone() -> &'static [u8] {
-        include_bytes!("../weights/zensim_b_phone_oled_2026-05-26.bin")
-    }
-    // The CVVDP-desktop bake (`zensim_b_desktop_2026-05-25.bin`) is preserved
-    // on disk for reference but was never wired to a `ProfileParams`, so it
-    // has no profile function here.
 }
 
 macro_rules! profile_fn {
@@ -134,21 +128,6 @@ macro_rules! profile_fn {
         }
     };
 }
-
-profile_fn!(
-    /// `A_Phone` — generation-A, modern-phone OLED display target
-    /// (`modern_oled_phone_indoor`, ~110 PPD, 400 nit indoor SDR). Same
-    /// 372-feature architecture as `ZensimProfile::A`; phone-CVVDP bake.
-    a_phone,
-    "zensim-a-phone",
-    ProfileParams::builder()
-        .mlp(bakes::a_phone)
-        .skip_score_mapping(true)
-        .extended_features(true)
-        .compute_iw_features(true)
-        .extrapolate_score(true)
-        .build()
-);
 
 profile_fn!(
     /// `PreviewV0_2` — the historical linear general-ranking profile,

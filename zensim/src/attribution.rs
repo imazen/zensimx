@@ -4214,44 +4214,51 @@ mod tests {
     fn fused_attribution_uses_the_canonical_profile_b_score() {
         let (w, h) = (96, 80);
         let (src, dst) = test_pair(w, h);
-        let z = Zensim::new(ZensimProfile::B);
-        let src = RgbSlice::new(&src, w, h);
-        let dst = RgbSlice::new(&dst, w, h);
-        let precomputed = z.precompute_reference(&src).unwrap();
-        let canonical = z.compute_with_ref(&precomputed, &dst).unwrap();
-        let sensitivities = [-0.5; 156];
-        let mut session = AttributionSession::new();
-        let check = |(result, map): (crate::ZensimResult, AttributionResult), bin| {
-            assert_eq!(result.score().to_bits(), canonical.score().to_bits());
-            assert_eq!(result.features(), canonical.features());
-            assert_eq!(map.bin(), bin);
-            assert_eq!((map.width(), map.height()), (w, h));
-            assert!(map.density().iter().all(|value| value.is_finite()));
-            assert!(map.density().iter().any(|&value| value != 0.0));
-        };
+        for profile in [ZensimProfile::A, ZensimProfile::B] {
+            let z = Zensim::new(profile);
+            let src = RgbSlice::new(&src, w, h);
+            let dst = RgbSlice::new(&dst, w, h);
+            let precomputed = z.precompute_reference(&src).unwrap();
+            let canonical = z.compute_with_ref(&precomputed, &dst).unwrap();
+            let sensitivities = [-0.5; 156];
+            let mut session = AttributionSession::new();
+            let check = |(result, map): (crate::ZensimResult, AttributionResult), bin| {
+                assert_eq!(result.score().to_bits(), canonical.score().to_bits());
+                assert_eq!(result.features(), canonical.features());
+                assert_eq!(map.bin(), bin);
+                assert_eq!((map.width(), map.height()), (w, h));
+                assert!(map.density().iter().all(|value| value.is_finite()));
+                assert!(map.density().iter().any(|&value| value != 0.0));
+            };
 
-        check(
-            z.compute_with_ref_score_and_attribution(&precomputed, &dst, &sensitivities)
-                .unwrap(),
-            1,
-        );
-        check(
-            z.compute_with_ref_score_and_attribution_binned(&precomputed, &dst, &sensitivities, 8)
-                .unwrap(),
-            8,
-        );
-        for _ in 0..2 {
             check(
-                z.compute_with_ref_score_and_attribution_stale_binned(
+                z.compute_with_ref_score_and_attribution(&precomputed, &dst, &sensitivities)
+                    .unwrap(),
+                1,
+            );
+            check(
+                z.compute_with_ref_score_and_attribution_binned(
                     &precomputed,
                     &dst,
                     &sensitivities,
-                    &mut session,
                     8,
                 )
                 .unwrap(),
                 8,
             );
+            for _ in 0..2 {
+                check(
+                    z.compute_with_ref_score_and_attribution_stale_binned(
+                        &precomputed,
+                        &dst,
+                        &sensitivities,
+                        &mut session,
+                        8,
+                    )
+                    .unwrap(),
+                    8,
+                );
+            }
         }
     }
 
@@ -4309,7 +4316,7 @@ mod tests {
     /// accumulation is untouched), so the standalone 944 score path
     /// (`score_features_with_profile` over the features) is bit-identical
     /// too — asserted through a shipped profile's forward.
-    #[cfg(feature = "feature-regime-v2")]
+    #[cfg(all(feature = "feature-regime-v2", feature = "candidate-profiles"))]
     #[test]
     fn fused944_features_bitwise_and_score_match_standalone() {
         let (w, h) = (150, 170);
@@ -4344,14 +4351,14 @@ mod tests {
         // The forward over the features (the loop's score step) — the
         // caller-width prefix branch accepts the 944 vector.
         let sf = crate::score_features_with_profile(
-            crate::profile::historical_b_for_test(),
+            crate::ZensimProfile::C,
             fused_v2.features(),
             w as u32,
             h as u32,
         )
         .unwrap();
         let ss = crate::score_features_with_profile(
-            crate::profile::historical_b_for_test(),
+            crate::ZensimProfile::C,
             std_v2.features(),
             w as u32,
             h as u32,
@@ -5964,7 +5971,7 @@ impl Fused944Session {
         parallel: bool,
         encoding: Option<crate::feature_v2::HdrEncoding>,
     ) -> crate::ZensimResult {
-        let mut config = config_from_params(crate::ZensimProfile::BHdr.params(), parallel);
+        let mut config = config_from_params(crate::ZensimProfile::PreviewV0_2.params(), parallel);
         config.formula_revision = Some(plan.compute.formula_revision);
         config.compute_all_features = true;
         config.extended_features = false;
@@ -6000,7 +6007,7 @@ impl Fused944Session {
             precomputed,
             distorted,
             &config,
-            crate::ZensimProfile::BHdr.params().weights,
+            crate::ZensimProfile::PreviewV0_2.params().weights,
             supplied_xyb,
             |scale, stats, _src, dst, planes, w, h| {
                 let n = w * h;
@@ -6438,12 +6445,53 @@ impl crate::metric::Zensim {
     /// `compute_all_features` — or `extended_features`), and
     /// `blur_passes == 1`; otherwise
     /// [`ZensimError::ModelForwardFailed`] with a static reason.
+    fn score_and_attr_b(
+        &self,
+        precomputed: &PrecomputedReference,
+        distorted: &impl ImageSource,
+        s: &[f64],
+        bins: Option<BinAccum>,
+    ) -> Result<(crate::metric::ZensimResult, AttributionResult), ZensimError> {
+        let result = self.compute_with_ref(precomputed, distorted)?;
+        let dm = self.compute_with_ref_and_diffmap(
+            precomputed,
+            distorted,
+            crate::DiffmapOptions::default(),
+        )?;
+        let w = distorted.width();
+        let h = distorted.height();
+        let sign_sum: f64 = s.iter().copied().sum();
+        let scale = if s.is_empty() {
+            0.0f32
+        } else if sign_sum == 0.0 {
+            if s.iter().any(|&v| v != 0.0) {
+                1.0f32
+            } else {
+                0.0f32
+            }
+        } else {
+            (sign_sum / s.len() as f64) as f32
+        };
+        let density: Vec<f32> = dm.diffmap().iter().map(|&v| v * scale).collect();
+        let attr = match bins {
+            None => AttributionResult::from_density(density, w, h),
+            Some(mut accum) => {
+                accum.add_scale_plane(PlaneRef::F32(&density), w, h, 1);
+                accum.into_result()
+            }
+        };
+        Ok((result, attr))
+    }
+
     pub fn compute_with_ref_score_and_attribution(
         &self,
         precomputed: &PrecomputedReference,
         distorted: &impl ImageSource,
         s: &[f64],
     ) -> Result<(crate::metric::ZensimResult, AttributionResult), ZensimError> {
+        if self.profile() == crate::ZensimProfile::B {
+            return self.score_and_attr_b(precomputed, distorted, s, None);
+        }
         self.fused_score_attr_fresh(precomputed, distorted, s, None)
     }
 
@@ -6473,6 +6521,10 @@ impl crate::metric::Zensim {
         assert!(bin > 0, "bin must be non-zero");
         if bin == 1 {
             return self.compute_with_ref_score_and_attribution(precomputed, distorted, s);
+        }
+        if self.profile() == crate::ZensimProfile::B {
+            let accum = BinAccum::new(distorted.width(), distorted.height(), bin);
+            return self.score_and_attr_b(precomputed, distorted, s, Some(accum));
         }
         let mut accum = BinAccum::new(distorted.width(), distorted.height(), bin);
         let (result, _, _) = self.fused_basic_into(
@@ -7104,6 +7156,9 @@ impl crate::metric::Zensim {
         session: &mut AttributionSession,
         mut bins: Option<BinAccum>,
     ) -> Result<(crate::metric::ZensimResult, AttributionResult), ZensimError> {
+        if self.profile() == crate::ZensimProfile::B {
+            return self.score_and_attr_b(precomputed, distorted, s, bins);
+        }
         const FPC: usize = FEATURES_PER_CHANNEL_BASIC;
         let params = self.profile().params();
         if distorted.width() == 0 || distorted.height() == 0 {

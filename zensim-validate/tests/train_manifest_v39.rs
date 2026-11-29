@@ -189,20 +189,36 @@ fn v39_manifest_maps_recorded_training_fields() {
 }
 
 #[test]
-fn v39_phone_manifest_maps_two_groups_with_dial_dir() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../zensim/weights/manifests/zensim_b_phone_oled_2026-05-26.toml");
-    assert!(
-        path.exists(),
-        "phone manifest missing at {}",
-        path.display()
-    );
-    let cfg = parse_manifest(&path).expect("parse phone manifest");
+fn dial_dir_manifest_maps_two_groups_with_placeholder() {
+    let toml_text = r#"
+[bake]
+file = "/mnt/v/output/zensim/synth_dial.bin"
+
+[inputs.dial_dir]
+local = "/mnt/v/output/zensim/iphone14-cvvdp-2026-05-25"
+
+[inputs.kadid_ph]
+local = "{dial_dir}/kadid_phone_cvvdptgt_train.parquet"
+
+[inputs.auto_transforms]
+path = "/mnt/v/output/zensim/auto_transforms.json"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+[training]
+seed = 17
+target_scale = 100.0
+groups = [
+  { name = "kadid_ph", path = "{dial_dir}/kadid_phone_cvvdptgt_train.parquet", train_w = 0.5, val_w = 0.5 },
+  { name = "tid_ph", path = "{dial_dir}/tid_phone_cvvdptgt_train.parquet", train_w = 0.5, val_w = 0.5 },
+]
+"#;
+    let cfg = train_manifest::parse_manifest_str(toml_text, Path::new("/home/lilith/tmp"))
+        .expect("parse dial_dir manifest");
 
     assert_eq!(cfg.seed, Some(17));
-    assert_eq!(cfg.target_scale, Some(100.0), "phone bake uses scale 100");
+    assert_eq!(cfg.target_scale, Some(100.0), "dial bake uses scale 100");
     let names: Vec<&str> = cfg.groups.iter().map(|g| g.name.as_str()).collect();
-    assert_eq!(names, vec!["kadid_ph", "tid_ph"], "phone group names");
+    assert_eq!(names, vec!["kadid_ph", "tid_ph"], "group names");
     // {dial_dir} resolves against [inputs.dial_dir].local.
     let dial = "/mnt/v/output/zensim/iphone14-cvvdp-2026-05-25";
     assert_eq!(
@@ -210,8 +226,7 @@ fn v39_phone_manifest_maps_two_groups_with_dial_dir() {
         PathBuf::from(format!("{dial}/kadid_phone_cvvdptgt_train.parquet")),
         "kadid_ph resolves {{dial_dir}}"
     );
-    // Phone manifest's per-input blocks carry NO sha256 → none collected
-    // for verification (only auto_transforms has one).
+    // Per-input blocks without sha256 are not collected for verification.
     let keys: Vec<&str> = cfg.inputs.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, vec!["auto_transforms"], "only sha-bearing input");
 }

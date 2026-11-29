@@ -505,7 +505,7 @@ fn determinism_same_platform() {
 fn mean_offset_color_shift() {
     const W: usize = 128;
     const H: usize = 128;
-    let z = Zensim::new(ZensimProfile::A);
+    let z = Zensim::new(ZensimProfile::PreviewV0_2);
     let source = gen_mandelbrot(W, H);
     let shifted = distort_color_shift(&source, W, H);
 
@@ -529,6 +529,15 @@ fn mean_offset_color_shift() {
             "mean_offset {name} should be non-trivial for color-shifted images, got {c:.6e}",
         );
     }
+
+    // Profile B computes luma (Y) mean offset on scale 0.
+    let zb = Zensim::new(ZensimProfile::B);
+    let rb = zb.compute(&src, &dst).expect("B compute failed");
+    assert!(
+        rb.mean_offset()[1].abs() > 1e-4,
+        "B mean_offset Y should be non-trivial for color-shifted images, got {:.6e}",
+        rb.mean_offset()[1],
+    );
 }
 
 /// mean_offset via precomputed reference must match direct computation.
@@ -536,34 +545,40 @@ fn mean_offset_color_shift() {
 fn mean_offset_precomputed_ref() {
     const W: usize = 128;
     const H: usize = 128;
-    let z = Zensim::new(ZensimProfile::A);
     let source = gen_mandelbrot(W, H);
     let shifted = distort_color_shift(&source, W, H);
 
     let src = RgbSlice::new(&source, W, H);
     let dst = RgbSlice::new(&shifted, W, H);
 
-    let direct = z.compute(&src, &dst).expect("direct compute failed");
-    let precomputed = z.precompute_reference(&src).expect("precompute failed");
-    let with_ref = z
-        .compute_with_ref(&precomputed, &dst)
-        .expect("compute_with_ref failed");
+    for profile in [
+        ZensimProfile::PreviewV0_2,
+        ZensimProfile::A,
+        ZensimProfile::B,
+    ] {
+        let z = Zensim::new(profile);
+        let direct = z.compute(&src, &dst).expect("direct compute failed");
+        let precomputed = z.precompute_reference(&src).expect("precompute failed");
+        let with_ref = z
+            .compute_with_ref(&precomputed, &dst)
+            .expect("compute_with_ref failed");
 
-    for c in 0..3 {
-        let diff = (direct.mean_offset()[c] - with_ref.mean_offset()[c]).abs();
-        assert!(
-            diff < 1e-10,
-            "mean_offset[{c}] mismatch: direct={:.10}, with_ref={:.10}, diff={diff:.2e}",
-            direct.mean_offset()[c],
-            with_ref.mean_offset()[c],
+        for c in 0..3 {
+            let diff = (direct.mean_offset()[c] - with_ref.mean_offset()[c]).abs();
+            assert!(
+                diff < 1e-10,
+                "{profile:?} mean_offset[{c}] mismatch: direct={:.10}, with_ref={:.10}, diff={diff:.2e}",
+                direct.mean_offset()[c],
+                with_ref.mean_offset()[c],
+            );
+        }
+        println!(
+            "  {profile:?} direct vs precomputed: max diff = {:.2e}",
+            (0..3)
+                .map(|c| (direct.mean_offset()[c] - with_ref.mean_offset()[c]).abs())
+                .fold(0.0f64, f64::max),
         );
     }
-    println!(
-        "  direct vs precomputed: max diff = {:.2e}",
-        (0..3)
-            .map(|c| (direct.mean_offset()[c] - with_ref.mean_offset()[c]).abs())
-            .fold(0.0f64, f64::max),
-    );
 }
 
 // ─── Error condition tests ───────────────────────────────────────────────────

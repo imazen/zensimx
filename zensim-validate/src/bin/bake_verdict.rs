@@ -2326,9 +2326,9 @@ const ZONE_LABELS: [&str; 3] = ["q<50", "q50-85", "q>=85"];
 const JND_DIAL_POINTS: [f64; 3] = [90.0, 80.0, 70.0];
 
 /// sha256 of the bake embedded as `ZensimProfile::B`
-/// (`zensim/weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin`).
+/// (`zensim/weights/zensim_b_d1_2026-11-28.bin`).
 const PROFILE_B_BAKE_SHA256: &str =
-    "89cb4861e2651ff8d4a98bb879feed83a0f9eb3f22b83e644e42eb2291d74b2e";
+    "f3af0b7bc11a8e10773a32ff8de553ea8495398f94ef4c50ca4b2acde8369af6";
 
 /// The declared JND map that applies to the scored surface, with the profile
 /// name it belongs to, or the reason none applies. A map is calibrated on one
@@ -7382,7 +7382,7 @@ mod tests {
     #[test]
     fn profile_b_bake_hash_is_the_embedded_bake() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../zensim/weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin");
+            .join("../zensim/weights/zensim_b_d1_2026-11-28.bin");
         assert_eq!(
             zensim_validate::train_manifest::sha256_file(&path).unwrap(),
             super::PROFILE_B_BAKE_SHA256

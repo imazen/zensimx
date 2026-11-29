@@ -246,6 +246,7 @@ impl Sampling {
             scales: self.pyramid(source, parallel, revision),
             ref_width: source.width(),
             ref_height: source.height(),
+            b_ref: None,
             sampling: Some(self),
             sampling_geometry: Some(Geometry {
                 width: source.width(),

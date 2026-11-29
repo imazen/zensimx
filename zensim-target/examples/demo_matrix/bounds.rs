@@ -598,7 +598,7 @@ mod tests {
         let mut c = Composition {
             name: "complete".into(),
             members: vec![
-                member("b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07.bin"),
+                member("d_sdr_add156_id100_negrich_dial_byid_2026-09-06.bin"),
                 member("d_sdr_add156_id100_negrich_dial_2026-09-05.bin"),
             ],
             weights: vec![0.25, 0.75],

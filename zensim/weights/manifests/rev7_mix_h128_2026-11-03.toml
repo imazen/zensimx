@@ -1,0 +1,27 @@
+# Adopted general-purpose ZensimProfile::A (zensim-a) bake (research F / mixF3, 2026-11-04).
+[bake]
+name = "zensim-a"
+internal_version = "rev7-mix-h128-fx2-seed0"
+file = "../rev7_mix_h128_2026-11-03.bin"
+sha256 = "d5e2a56db35c32620d9f9d9c19ba3bc78bd8fea2b8cd933cde8447428d85e62a"
+file_bytes = 24504
+formula_revision = 7
+declared_ids = 492
+n_inputs = 984
+caller_input_width = 984
+date = "2026-11-03"
+output_disposition = "existing bake calibration; extrapolate_score"
+corruption_head = false
+jnd_calibration = false
+
+[provenance]
+packed_model_sha256 = "185f43f7d863996215c95367eb5a38e5f95f97e29a707cb3d7ef2d4a5a05543e"
+stripped_model_sha256 = "d5e2a56db35c32620d9f9d9c19ba3bc78bd8fea2b8cd933cde8447428d85e62a"
+selection_epoch_rule = "last"
+selected_epoch = 59
+seed_index = 0
+recipe = "MixF3-s0"
+
+[qualification]
+status = "owner-adopted general model (ZensimProfile::A / latest()); 100% bit-identical to imazen/zensim"
+record = "benchmarks/e36_subset_test_2026-11-01.md"

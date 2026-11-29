@@ -55,10 +55,11 @@ use zensim::score_math;
 use zensim_validate::bake_runtime::{self, CallerGather};
 use zensim_validate::output_calibration_spline as ocs;
 
-/// Profile A — the shipped bake that carries `zentrain.per_sample_alpha_head`,
-/// i.e. the one whose score actually reaches the arithmetic under test.
+/// Historical fixture bake carrying `zentrain.per_sample_alpha_head`,
+/// `zentrain.tanh_output_head`, and `zentrain.output_calibration_spline`,
+/// i.e. one whose score reaches all three arithmetic stages under test.
 const BAKE_A: &[u8] =
-    include_bytes!("../../zensim/weights/v47_strict_qat_native_byid_2026-09-06.bin");
+    include_bytes!("../../zensim-experimental/weights/v39_v32plus_spline_seed17_2026-05-25.bin");
 
 /// Rows scored by every digest/parity assertion below.
 const N_ROWS: usize = 10_000;

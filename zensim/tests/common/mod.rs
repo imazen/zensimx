@@ -9,26 +9,22 @@ pub fn legacy_full_profile() -> zensim::ZensimProfile {
     {
         static PARAMS: std::sync::OnceLock<zensim::profile::ProfileParams> =
             std::sync::OnceLock::new();
-        fn bytes() -> &'static [u8] {
-            include_bytes!(
-                "../../weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin"
-            )
-        }
         zensim::ZensimProfile::Custom {
-            name: "historical-linear-B",
+            name: "legacy-full-372",
             params: PARAMS.get_or_init(|| {
                 zensim::profile::ProfileParams::builder()
-                    .mlp(bytes)
                     .extended_features(true)
                     .compute_iw_features(true)
-                    .skip_score_mapping(true)
-                    .extrapolate_score(true)
                     .build()
             }),
         }
     }
-    #[cfg(not(feature = "custom-profiles"))]
+    #[cfg(all(not(feature = "custom-profiles"), feature = "candidate-profiles"))]
     {
-        zensim::ZensimProfile::BHdr
+        zensim::ZensimProfile::D
+    }
+    #[cfg(not(any(feature = "custom-profiles", feature = "candidate-profiles")))]
+    {
+        zensim::ZensimProfile::PreviewV0_2
     }
 }

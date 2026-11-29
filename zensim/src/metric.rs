@@ -1765,6 +1765,9 @@ impl Zensim {
             let (w, h) = (source.width(), source.height());
             return self.compute_pu_linear(&r, &d, w, h, w * 3, w * 3);
         }
+        if self.profile == ZensimProfile::B {
+            return crate::moments2::compute_b(self, source, distorted, self.parallel_now());
+        }
         let params = self.profile.params();
         validate_pair(source, distorted)?;
         check_within_max_pixels(source.width(), source.height(), self.max_pixels)?;
@@ -1828,6 +1831,9 @@ impl Zensim {
             let d = nits_rgb_from_hdr_source(distorted)?;
             let (w, h) = (source.width(), source.height());
             return self.compute_pu_linear_extended_features(&r, &d, w, h, w * 3, w * 3);
+        }
+        if self.profile == ZensimProfile::B {
+            return crate::moments2::compute_b(self, source, distorted, self.parallel_now());
         }
         let params = self.profile.params();
         validate_pair(source, distorted)?;
@@ -2395,6 +2401,15 @@ impl Zensim {
         // (matching the buffered path), so no 8px floor here.
         check_within_max_pixels(source.width(), source.height(), self.max_pixels)?;
         reject_hdr_input(source)?;
+        if self.profile == ZensimProfile::B {
+            let warm = crate::moments2::precompute_b_reference(source);
+            return Ok(crate::streaming::PrecomputedReference::from_b_ref(
+                warm,
+                source.width(),
+                source.height(),
+                config_from_params(params, self.parallel_now()).revision(),
+            ));
+        }
         Ok(crate::streaming::PrecomputedReference::new(
             source,
             params.num_scales,
@@ -2517,6 +2532,27 @@ impl Zensim {
         // which already rejected HDR — so only check the distorted side
         // here. Symmetry across the call path is preserved.
         reject_hdr_input(distorted)?;
+        if self.profile == ZensimProfile::B {
+            let warm = precomputed
+                .b_ref
+                .as_deref()
+                .ok_or(ZensimError::ModelLoadFailed {
+                    reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+                })?;
+            let mut scratch = crate::moments2::WarmBScratch::default();
+            return crate::moments2::compute_b_with_ref_into(
+                self,
+                warm,
+                distorted,
+                &mut scratch,
+                self.parallel_now(),
+            );
+        }
+        if precomputed.b_ref.is_some() {
+            return Err(ZensimError::ModelLoadFailed {
+                reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+            });
+        }
         let config = config_from_params(params, self.parallel_now());
         check_profile_route(params, &config)?;
         validate_cached_revision(precomputed, config.revision())?;
@@ -2608,6 +2644,11 @@ impl Zensim {
         strip_inner: usize,
         strip_margin: usize,
     ) -> Result<ZensimResult, ZensimError> {
+        if self.profile == ZensimProfile::B {
+            reject_hdr_input(source)?;
+            reject_hdr_input(distorted)?;
+            return self.compute(source, distorted);
+        }
         let params = self.profile.params();
         validate_pair(source, distorted)?;
         // Sub-64px images can't form the pyramid the strip geometry assumes and
@@ -2709,6 +2750,9 @@ impl Zensim {
         strip_margin: usize,
     ) -> Result<ZensimResult, ZensimError> {
         reject_hdr_input(distorted)?;
+        if self.profile == ZensimProfile::B {
+            return self.compute_with_ref(precomputed, distorted);
+        }
         let params = self.profile.params();
         if distorted.width() == 0 || distorted.height() == 0 {
             return Err(ZensimError::ImageTooSmall);
@@ -2779,7 +2823,8 @@ impl Zensim {
         let params = self.profile.params();
         if distorted.width() == 0
             || distorted.height() == 0
-            || (crate::ssim_form::active_revision() < crate::feature_defs::FormulaRevision::Rev5
+            || (self.profile != ZensimProfile::B
+                && crate::ssim_form::active_revision() < crate::feature_defs::FormulaRevision::Rev5
                 && (distorted.width() < 8 || distorted.height() < 8))
         {
             return Err(ZensimError::ImageTooSmall);
@@ -2787,6 +2832,26 @@ impl Zensim {
         validate_ref_match(precomputed, distorted)?;
         check_within_max_pixels(distorted.width(), distorted.height(), self.max_pixels)?;
         reject_hdr_input(distorted)?;
+        if self.profile == ZensimProfile::B {
+            let warm = precomputed
+                .b_ref
+                .as_deref()
+                .ok_or(ZensimError::ModelLoadFailed {
+                    reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+                })?;
+            return crate::moments2::compute_b_with_ref_into(
+                self,
+                warm,
+                distorted,
+                &mut scratch.b_scratch,
+                self.parallel_now(),
+            );
+        }
+        if precomputed.b_ref.is_some() {
+            return Err(ZensimError::ModelLoadFailed {
+                reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+            });
+        }
         let config = config_from_params(params, self.parallel_now());
         check_profile_route(params, &config)?;
         validate_cached_revision(precomputed, config.revision())?;
@@ -2891,6 +2956,17 @@ impl Zensim {
                 return Err(ZensimError::InvalidDataLength);
             }
         }
+        if self.profile == ZensimProfile::B {
+            let warm = crate::moments2::precompute_b_reference_linear_planar(
+                planes, width, height, stride,
+            );
+            return Ok(crate::streaming::PrecomputedReference::from_b_ref(
+                warm,
+                width,
+                height,
+                config_from_params(params, self.parallel_now()).revision(),
+            ));
+        }
         Ok(crate::streaming::PrecomputedReference::from_linear_planar(
             planes,
             width,
@@ -2959,6 +3035,16 @@ impl Zensim {
             if slice.len() < required {
                 return Err(ZensimError::InvalidDataLength);
             }
+        }
+        if self.profile == ZensimProfile::B {
+            self.check_stop()?;
+            let r = nits_image(width, height, |x, y, ch| {
+                ref_rgb[y * ref_stride + x * 3 + ch]
+            })?;
+            let d = nits_image(width, height, |x, y, ch| {
+                dist_rgb[y * dist_stride + x * 3 + ch]
+            })?;
+            return self.compute_hdr(&r, &d, crate::feature_v2::HdrEncoding::Linear);
         }
         let config = config_from_params(params, self.parallel_now());
         check_profile_route(params, &config)?;
@@ -3050,6 +3136,16 @@ impl Zensim {
                 return Err(ZensimError::InvalidDataLength);
             }
         }
+        if self.profile == ZensimProfile::B {
+            return self.compute_pu_linear(
+                ref_rgb,
+                dist_rgb,
+                width,
+                height,
+                ref_stride,
+                dist_stride,
+            );
+        }
         let mut config = config_from_params(params, self.parallel_now());
         check_profile_route(params, &config)?;
         config.extended_features = true;
@@ -3131,6 +3227,12 @@ impl Zensim {
                 return Err(ZensimError::InvalidDataLength);
             }
         }
+        if self.profile == ZensimProfile::B {
+            self.check_stop()?;
+            let r = nits_image(width, height, |x, y, ch| ref_planes[ch][y * stride + x])?;
+            let d = nits_image(width, height, |x, y, ch| dist_planes[ch][y * stride + x])?;
+            return self.compute_hdr(&r, &d, crate::feature_v2::HdrEncoding::Linear);
+        }
         let config = config_from_params(params, self.parallel_now());
         check_profile_route(params, &config)?;
         // Same identity short-circuit as the interleaved entry (valid
@@ -3203,7 +3305,8 @@ impl Zensim {
         params: &'static ProfileParams,
         config: &ZensimConfig,
     ) -> Option<PuFoldRoute> {
-        if crate::ssim_form::active_revision() >= crate::feature_defs::FormulaRevision::Rev5
+        if (config.revision() >= crate::feature_defs::FormulaRevision::Rev5
+            || crate::ssim_form::active_revision() >= crate::feature_defs::FormulaRevision::Rev5)
             && crate::fold_engine::is_fold_backable(config)
         {
             return Some(PuFoldRoute {
@@ -3317,6 +3420,11 @@ impl Zensim {
         source: &impl ImageSource,
         distorted: &impl ImageSource,
     ) -> Result<ZensimResult, ZensimError> {
+        if self.profile == ZensimProfile::B {
+            reject_hdr_input(source)?;
+            reject_hdr_input(distorted)?;
+            return crate::moments2::compute_b(self, source, distorted, self.parallel_now());
+        }
         let params = self.profile.params();
         validate_pair(source, distorted)?;
         let mut config = config_from_params(params, self.parallel_now());
@@ -3349,6 +3457,112 @@ impl Zensim {
         );
         self.check_stop()?;
         Ok(result.with_profile(self.profile))
+    }
+
+    /// Score an HDR pair. Pixel values map to absolute display light as
+    /// `encoding` declares (already-linear cd/m², or PQ/HLG through a display
+    /// model); the anchored cube-root front end (BT.2408 reference white,
+    /// 203 cd/m² -> linear 1.0, unclamped above 1.0) feeds the profile's
+    /// scorer.
+    pub fn compute_hdr(
+        &self,
+        source: &impl ImageSource,
+        distorted: &impl ImageSource,
+        encoding: crate::feature_v2::HdrEncoding,
+    ) -> Result<ZensimResult, ZensimError> {
+        if self.profile == ZensimProfile::B {
+            return crate::moments2::compute_b_hdr(
+                self,
+                source,
+                distorted,
+                encoding,
+                self.parallel_now(),
+            );
+        }
+        let params = self.profile.params();
+        let config = config_from_params(params, self.parallel_now());
+        check_profile_route(params, &config)?;
+        let plan = if config.revision() >= crate::feature_defs::FormulaRevision::Rev5 {
+            use crate::feature_defs::family_slots;
+            use crate::feature_set_id::ComputeToken;
+            let want = family_slots(ComputeToken::Basic, config.num_scales)
+                .union(&family_slots(ComputeToken::Peaks, config.num_scales))
+                .union(&family_slots(ComputeToken::V2, config.num_scales));
+            Some(
+                crate::feature_plan::Plan::derive_with_layout_at(
+                    &want,
+                    crate::feature_layout::Layout::identity(720),
+                    config.revision(),
+                )
+                .map_err(|_| ZensimError::ModelLoadFailed {
+                    reason: "cannot derive the full supported Rev5 extraction plan",
+                })?,
+            )
+        } else {
+            self.scoring_plan(params, &config)
+        };
+        let toggles = plan.as_ref().map_or_else(
+            || crate::feature_v2::V2NewFeatureToggles {
+                v1_only: true,
+                ..Default::default()
+            },
+            |p| p.toggles(),
+        );
+        self.check_stop()?;
+        let mut scratch = crate::feature_v2::V2Scratch::new();
+        let mut mo = crate::feature_v2::MeanOffsetRows::at_revision(
+            source.width(),
+            source.height(),
+            toggles.formula_revision,
+        );
+        let mut features = crate::feature_v2::compute_folded720_hdr_streaming_extras(
+            source,
+            distorted,
+            encoding,
+            crate::feature_v2::HdrFrontEnd::CubeRoot {
+                unit_nits: crate::feature_v2::HDR_SDR_WHITE_NITS,
+            },
+            self.max_pixels,
+            self.parallel_now(),
+            toggles,
+            &mut scratch,
+            crate::feature_v2::FoldWalkExtras {
+                compute: plan.as_ref().map(|p| p.compute),
+                mean_offset: Some(&mut mo),
+                ..Default::default()
+            },
+        )?
+        .into_features();
+        if let Some(p) = plan {
+            p.check_emit_covered(features.len())
+                .map_err(|_| ZensimError::ModelLoadFailed {
+                    reason: "HDR fold did not materialize the bake's declared reads",
+                })?;
+            features.resize(
+                p.walk_width()
+                    .max(crate::fold_engine::v1_feature_width(&config)),
+                0.0,
+            );
+        } else {
+            features.truncate(crate::fold_engine::v1_feature_width(&config));
+        }
+        let (score, raw_distance) =
+            score_v1_layout_features(&mut features, params.weights, &config, config.num_scales);
+        let mut result =
+            ZensimResult::new(score, raw_distance, features, self.profile, mo.finish());
+        if images_byte_identical(source, distorted) {
+            result.score = 100.0;
+            result.raw_distance = 0.0;
+            result = result.mark_identical();
+        }
+        self.check_stop()?;
+        apply_mlp_scoring(
+            &mut result,
+            params,
+            source.width() as u32,
+            source.height() as u32,
+        )?;
+        Ok(result)
     }
 }
 
@@ -5915,15 +6129,13 @@ mod tests {
         let src = RgbSlice::new(&refpx, W, H);
         let dst = RgbSlice::new(&dstpx, W, H);
 
-        // Control: the SHIPPED, correct configuration (PROFILE_B sets
-        // `skip_score_mapping: true` + `extrapolate_score: true`).
-        let historical =
-            crate::mlp::Model::from_bytes(crate::profile::linear_bake_b_cid80()).unwrap();
-        let control = BakeScorer::new(&historical)
+        let shipped_a =
+            crate::mlp::Model::from_bytes(crate::profile::mlp_bake_a_general()).unwrap();
+        let control = BakeScorer::new(&shipped_a)
             .unwrap()
             .with_parallel(false)
             .compute(&src, &dst, None)
-            .expect("control compute with the shipped B profile");
+            .expect("control compute with the shipped A profile");
         let good_score = control.score();
         assert!(
             good_score.is_finite() && good_score > 1.0 && good_score < 99.0,
@@ -5933,16 +6145,13 @@ mod tests {
         let feats = control.features().to_vec();
         assert_eq!(
             feats.len(),
-            372,
-            "B is a 372-input profile; got {} features",
+            720,
+            "A emits 720 Rev7 features; got {} features",
             feats.len()
         );
 
-        // The misconfiguration: identical to PROFILE_B except for the two
-        // dispositions a caller using `ProfileParams::builder()` gets BY
-        // DEFAULT (both `false`).
         let broken = crate::profile::ProfileParams {
-            weights: &crate::profile::WEIGHTS_PREVIEW_V0_2,
+            weights: &crate::profile::WEIGHTS_PREVIEW_V0_2[..156],
             blur_radius: 5,
             blur_passes: 1,
             num_scales: 4,
@@ -5950,11 +6159,11 @@ mod tests {
             score_mapping_a: 18.0,
             score_mapping_b: 0.7,
             skip_score_mapping: false, // <-- the defect
-            mlp_bytes: Some(crate::profile::linear_bake_b_cid80),
+            mlp_bytes: Some(crate::profile::mlp_bake_a_general),
             mlp_bytes_b3: None,
             mlp_primary_mix: 1.0,
-            extended_features: true,
-            compute_iw_features: true,
+            extended_features: false,
+            compute_iw_features: false,
             soft_clamp_score: false,
             extrapolate_score: false, // <-- the defect's silencer
             ensemble_classifier_bytes: None,

@@ -851,6 +851,9 @@ pub enum HdrFrontEnd {
     },
 }
 
+/// BT.2408 SDR reference white (203 cd/m²), used by [`crate::Zensim::compute_hdr`].
+pub(crate) const HDR_SDR_WHITE_NITS: f32 = 203.0;
+
 /// Which FORMULA REVISION an extraction computes — re-exported so
 /// [`V2NewFeatureToggles::formula_revision`] is nameable by the callers that
 /// set it.

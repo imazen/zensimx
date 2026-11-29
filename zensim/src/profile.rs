@@ -1,12 +1,11 @@
 //! Named metric profiles.
 //!
-//! Each [`ZensimProfile`] variant selects a named model slot. The current
-//! SDR default is [`ZensimProfile::B`] (`zensim-b`), backed by diff+frag-820
-//! since 2026-10-19. Pin the crate version and bake hash for reproducibility;
-//! a profile name alone does not freeze its coefficients or calibration.
-//!
-//! Profile names and crate versions are separate identities. The mapping and
-//! promotion record live in `docs/CODEC_TARGET_METRIC.md`.
+//! Each [`ZensimProfile`] variant selects a named model slot. [`ZensimProfile::latest`]
+//! returns the general-purpose default ([`ZensimProfile::A`], `zensim-a`) and
+//! [`ZensimProfile::codec_target`] selects the fast codec-tuning profile
+//! ([`ZensimProfile::B`], `zensim-b`). Pin the crate version and bake hash for
+//! reproducibility; a profile name alone does not freeze its coefficients or
+//! calibration.
 
 /// Named metric profile. Pin the crate revision and bake hash to freeze scores. Variants may be removed in future
 /// major (or minor-for-0.x) version bumps.
@@ -18,32 +17,13 @@
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum ZensimProfile {
-    /// **`A` — the DEPRECATED generation-A profile (external name
-    /// `zensim-a`), the v47-strict-QAT MLP bake.** Superseded by the
-    /// current generation-B profile [`Self::B`], which
-    /// [`Self::codec_target`] / [`Self::latest_preview`] now return.
+    /// **`A` — general-purpose profile (`zensim-a`), returned by [`Self::latest`]
+    /// and [`Self::latest_preview`].** Adopted on 2026-11-04 (research name `mixF3`).
     ///
-    /// **Deprecated since 0.3.0.** Gated behind the `deprecated-profiles`
-    /// feature (ON by default so existing code keeps working). To drop `A`
-    /// and its ~27 KB MLP bake, build with `--no-default-features` and
-    /// re-add the other defaults you need (`avx512`, `imgref`, `threads`).
-    /// Migrate to [`Self::codec_target`] (the codec-quality dial),
-    /// [`Self::latest_preview`], or name [`Self::B`] directly. A future
-    /// minor release may move `deprecated-profiles` out of `default`.
-    ///
-    /// Naming convention (see `docs/NAMING_CONVENTION.md`): EXTERNAL
-    /// variant names are `A`, `A_Phone`, … (generation letter +
-    /// optional display suffix). The INTERNAL bake backing this variant
-    /// is the `v47-strict-QAT` bake, recorded in the mapping table in
-    /// `docs/CODEC_TARGET_METRIC.md`.
-    #[cfg(feature = "deprecated-profiles")]
-    #[deprecated(
-        since = "0.3.0",
-        note = "generation-A (v47 MLP) is superseded by the current `B`; \
-                use ZensimProfile::codec_target() / latest_preview() (now `B`) or name \
-                ZensimProfile::B directly. `A` remains behind the default-on \
-                `deprecated-profiles` feature; disable it to drop `A`."
-    )]
+    /// A monotone ZNPR v3 H128 MLP with full-resolution chroma signals over 492
+    /// revision-7 damage features and 492 fragility products (`fx2`), every damage
+    /// input entering with non-negative weight, calibrated via a monotone PCHIP
+    /// output spline (`identity = 100.0`).
     A,
     /// Preview v0.1 — linear-weights profile (no MLP). 344k synthetic
     /// pairs, 5-fold CV SROCC = 0.9936. Uses the [`WEIGHTS_PREVIEW_V0_1`]
@@ -56,54 +36,24 @@ pub enum ZensimProfile {
     /// ≥ 64px scores by ~1e-3..1.5e-2 units (measured, synthetic probes),
     /// and sub-64px inputs now reflect-pad (substantially different — and
     /// better-behaved — scores below 64px). For new code prefer
-    /// [`Self::A`] (codec target) or [`Self::PreviewV0_2`] (linear
-    /// general-ranking).
+    /// [`Self::A`] (general) or [`Self::B`] (codec target).
     PreviewV0_1,
     /// Preview v0.2. Concordance-filtered 218k pairs, Nelder-Mead SROCC=0.9960.
     /// Linear-weights profile, no MLP forward pass. The historical
     /// stable default — `latest()` returned this through zensim 0.2.x.
     PreviewV0_2,
-    /// **`B` — the default SDR profile (`zensim-b`), diff+frag-820.**
-    /// Promoted by the owner on 2026-10-19. The frozen packed MLP declares
-    /// its feature IDs and Rev5 extraction; the runtime uses that declared
-    /// arithmetic without an environment setting. Its calibration and negative
-    /// scores are retained exactly. This profile has no attached corruption
-    /// companion and no JND map calibrated to these weights.
+    /// **`B` — fast codec-tuning profile (`zensim-b`), returned by
+    /// [`Self::codec_target`].**
     ///
-    /// The prior linear B remains in the repository as a historical control.
-    /// `compute_extended_features` refuses Rev5 masked/IW extraction.
-    /// Legacy diffmaps retain their basic-plane proxy meaning with the full
-    /// B scalar score; `BakeScorer` supplies model-specific attribution.
-    /// Earlier B measurements describe that prior model. Known noise-severity
-    /// inversions and incomplete product qualification remain documented in
-    /// `docs/PROFILE_B_DIFF_FRAG_820_2026-10-19.md`.
-    ///
-    /// Absolute-luminance HDR entry points continue to route to [`Self::BHdr`].
+    /// A certified-monotone ZNPR v3 MLP + calibrated PCHIP output spline over
+    /// 288 `RefMoments2` features (144 base + 144 gradient-fragility `fx2`
+    /// products): 2-moment `11×11` luma (`Y`) box-ring features at scales 0–1
+    /// paired with zero-ring cross-channel luma-masked `2×2` Haar chroma on
+    /// `X, B`, plus 3-channel `XYB` 2-moment features at scales 2–3 (`0` `x²`
+    /// blurs, `0` per-pixel `sqrt`, `1.484` `bc` blurs/px in warm reference-cached
+    /// encoder loops). Scores both SDR and HDR (`Zensim::compute_hdr` at 203 cd/m²
+    /// BT.2408 reference white).
     B,
-    /// **`BHdr` — generation-B HDR profile (external name `zensim-b-hdr`).**
-    /// Deterministic LINEAR core on SHAPED features (11.8 KB,
-    /// `hdrmix-lasso0.0003-shaped`, cvvdp-mix target `0.5·ssim2 +
-    /// 0.5·(JOD−6)/4`). UPIQ-HDR |SROCC| **0.7536 point estimate** (vs `A`
-    /// 0.6933, prior anchored2 bake 0.7313; cvvdp 0.758 is the cross-metric
-    /// reference) — the point is the max of a 7-candidate λ grid selected on
-    /// UPIQ itself; selection-adjusted (maxT) p = 0.22, so an in-domain
-    /// improvement over the prior bake is **not established** (family median
-    /// ≈ tie; non-inferiority is). vs the prior bake it wins CID22/TID/
-    /// KonJND/AIC-3 and loses KADID (−0.015) / AIC-4 (−0.014). Feature
-    /// regime = PU-linear integrated
-    /// (`Zensim::compute_pu_linear_extended_features` — absolute nits, no u8
-    /// shell, no display-peak anchor; extraction via `zenmetrics score-pairs
-    /// --hdr --hdr-features-pu-linear`). Dial spline (18 knots, monotone,
-    /// `[0, 95.77]`) is fit on the **SDR** multiband anchor — unlike the
-    /// prior bake's HDR-anchored `anchored2` dial; median dial on real HDR
-    /// content shifts +20.7 vs the prior bake (rank-invariant, semantics
-    /// unvalidated). Full audit:
-    /// `benchmarks/bhdr_improvement_split_lineage_2026-07-12.md` §7.
-    ///
-    /// **HDR content only** — measured INVALID on SDR codec content
-    /// (rank agreement 0.72, unbounded extrapolation); route SDR to
-    /// [`ZensimProfile::B`] / [`ZensimProfile::A`].
-    BHdr,
     /// **`C` — generation-C SDR profile (external name `zensim-c`), the
     /// SOTA-944 campaign's wave-11 candidate. The September 7 dense bake
     /// declares 667 feature IDs from the folded/append/append2 families.
@@ -135,8 +85,8 @@ pub enum ZensimProfile {
     /// **SDR model.** HDR (absolute-luminance) content fed through the
     /// PU-linear entries ([`Zensim::compute_pu_linear`](crate::Zensim::compute_pu_linear),
     /// its planar variant and descriptor-HDR `compute`) routes to the
-    /// [`Self::CHdr`] weights automatically, as `B` routes to `BHdr` (since
-    /// 2026-10-11): one profile, two domains, results tagged `C`. Before
+    /// [`Self::CHdr`] weights automatically (since 2026-10-11): one profile,
+    /// two domains, results tagged `C`. Before
     /// that, those entries scored HDR input with C's own SDR bake, outside its
     /// training domain.
     ///
@@ -152,9 +102,8 @@ pub enum ZensimProfile {
     /// FREEZE EXECUTED). The September 7 dense bake declares 697 IDs.
     /// HDR feature extraction uses the same ID-derived plan; **HDR
     /// content only** — SDR content routes to [`Self::C`], and `C` fed
-    /// nits through the PU-linear entries scores with these weights. The
-    /// BHdr-parallel candidate slot: [`Self::BHdr`] remains the shipped
-    /// HDR default; `CHdr` is the candidate-of-record.
+    /// nits through the PU-linear entries scores with these weights.
+    /// `CHdr` is the PU21 HDR candidate-of-record.
     #[cfg(feature = "candidate-profiles")]
     CHdr,
     /// **`D` — the FAST SDR profile (external name `zensim-d`).** A
@@ -198,7 +147,7 @@ pub enum ZensimProfile {
     /// - **No companion corruption head** — the corruption-ordering gate is
     ///   `ABSENT` for this profile, not measured-and-passing.
     /// - **SDR content only** — structurally, like [`Self::C`]; route HDR
-    ///   content to [`Self::BHdr`].
+    ///   content via [`Zensim::compute_hdr`](crate::Zensim::compute_hdr) on [`Self::A`] or [`Self::B`].
     ///
     /// **Default-build behaviour: `feature-regime-v2` is default-on since
     /// 2026-09-01** (`benchmarks/profile_d_notax_2026-09-01.md`, the gating-
@@ -303,37 +252,25 @@ pub enum ZensimProfile {
 }
 
 impl ZensimProfile {
-    /// Current default profile: [`Self::B`] (diff+frag-820).
+    /// Current general-purpose default profile: [`Self::A`] (`zensim-a`).
     /// Pin the crate version and bake hash when reproducing exact scores.
     pub const fn latest_preview() -> Self {
-        Self::B
+        Self::A
     }
 
-    /// Deprecated. Use [`Self::latest_preview`] for the rotating-preview
-    /// alias, [`Self::codec_target`] for the stable codec contract, or
-    /// name [`Self::B`] directly for pinned reproducibility.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use latest_preview() or codec_target() (now `B`) or name ZensimProfile::B directly"
-    )]
+    /// Latest recommended general-purpose profile: [`Self::A`] (`zensim-a`).
     pub fn latest() -> Self {
-        Self::B
+        Self::A
     }
 
-    /// Canonical codec-target profile, currently [`Self::B`] (diff+frag-820).
+    /// Canonical codec-target profile: [`Self::B`] (`zensim-b`).
     /// Codec callers use this alias so owner-approved model rotations flow
-    /// through without changing their profile selection. SDR and HDR inputs
-    /// use their respective B and BHdr weights; the input path chooses the
-    /// domain, never a pixel-value threshold.
+    /// through without changing their profile selection.
     pub const fn codec_target() -> Self {
         Self::B
     }
 
     /// The profile's declared JND side output, if calibrated to its current bake.
-    ///
-    /// No current profile has a supported map. The historical linear B map
-    /// does not apply to diff+frag-820; its calibration record is retained in
-    /// `benchmarks/jnd_phase_a_2026-10-11.md`.
     ///
     /// ```
     /// use zensim::ZensimProfile;
@@ -343,16 +280,13 @@ impl ZensimProfile {
         None
     }
 
-    /// Canonical name string, e.g. `"zensim-b"`.
-    #[allow(deprecated)] // matches the deprecated `A` arm when the feature is on
+    /// Canonical name string, e.g. `"zensim-a"` or `"zensim-b"`.
     pub fn name(&self) -> &'static str {
         match self {
-            #[cfg(feature = "deprecated-profiles")]
             Self::A => "zensim-a",
             Self::PreviewV0_1 => "zensim-preview-v0.1",
             Self::PreviewV0_2 => "zensim-preview-v0.2",
             Self::B => "zensim-b",
-            Self::BHdr => "zensim-b-hdr",
             #[cfg(feature = "candidate-profiles")]
             Self::C => "zensim-c",
             #[cfg(feature = "candidate-profiles")]
@@ -361,33 +295,17 @@ impl ZensimProfile {
             Self::D => "zensim-d",
             #[cfg(any(feature = "training", test))]
             Self::LegacyLinearV0_2 => "zensim-legacy-linear-v0.2",
-            // Experimental / historical profiles live in `zensim-experimental`
-            // and surface here as `Custom` with their original name string.
             #[cfg(feature = "custom-profiles")]
             Self::Custom { name, .. } => name,
         }
     }
 
-    /// Internal parameters for the ABSOLUTE-LUMINANCE (PU-linear) entry
-    /// points. Generation-B routes here: [`ZensimProfile::B`] dispatches to
-    /// the `BHdr` weights when fed nits, so one profile serves both domains
-    /// with each bake on its own feature distribution — the invalid pairing
-    /// (SDR weights on PU features) becomes unrepresentable through `B`.
-    ///
-    /// Routing keys on the ENTRY PATH (the caller already declared the
-    /// domain by decoding to nits), never on pixel values: value-sniffing
-    /// (e.g. peak-nits thresholds) would flip models across a threshold
-    /// with ~5-10pt cross-model per-pair scatter — a visible seam
-    /// (measured 2026-07-04, benchmarks/provenance_best_results doc).
-    /// Generation-C routes the same way since 2026-10-11 (owner decision):
+    /// Internal parameters for the ABSOLUTE-LUMINANCE (PU-linear) entry points.
     /// [`ZensimProfile::C`] fed nits scores with the `CHdr` weights, bit for
     /// bit what `CHdr` returns through the same entry, while the result keeps
-    /// the `C` tag. `A`, `D`, `BHdr` and `CHdr` are unrouted (A and D have no
-    /// HDR twin; BHdr and CHdr are the explicit HDR handles for callers who
-    /// want no routing).
+    /// the `C` tag.
     pub(crate) fn params_pu_linear(&self) -> &'static ProfileParams {
         match self {
-            Self::B => &PROFILE_B_HDR,
             #[cfg(feature = "candidate-profiles")]
             Self::C => &PROFILE_C_HDR,
             _ => self.params(),
@@ -395,15 +313,12 @@ impl ZensimProfile {
     }
 
     /// Internal parameters for this profile.
-    #[allow(deprecated)] // matches the deprecated `A` arm when the feature is on
     pub(crate) fn params(&self) -> &'static ProfileParams {
         match self {
-            #[cfg(feature = "deprecated-profiles")]
             Self::A => &PROFILE_A,
             Self::PreviewV0_1 => &PROFILE_PREVIEW_V0_1,
             Self::PreviewV0_2 => &PROFILE_PREVIEW_V0_2,
             Self::B => &PROFILE_B,
-            Self::BHdr => &PROFILE_B_HDR,
             #[cfg(feature = "candidate-profiles")]
             Self::C => &PROFILE_C,
             #[cfg(feature = "candidate-profiles")]
@@ -412,10 +327,30 @@ impl ZensimProfile {
             Self::D => &PROFILE_D,
             #[cfg(any(feature = "training", test))]
             Self::LegacyLinearV0_2 => &PROFILE_LEGACY_LINEAR_V0_2,
-            // Experimental / historical profiles carry their own
-            // `&'static ProfileParams` built in `zensim-experimental`.
             #[cfg(feature = "custom-profiles")]
             Self::Custom { params, .. } => params,
+        }
+    }
+}
+
+impl core::str::FromStr for ZensimProfile {
+    type Err = &'static str;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "zensim-a" => Ok(Self::A),
+            "zensim-b" => Ok(Self::B),
+            "zensim-preview-v0.1" => Ok(Self::PreviewV0_1),
+            "zensim-preview-v0.2" => Ok(Self::PreviewV0_2),
+            #[cfg(feature = "candidate-profiles")]
+            "zensim-c" => Ok(Self::C),
+            #[cfg(feature = "candidate-profiles")]
+            "zensim-c-hdr" => Ok(Self::CHdr),
+            #[cfg(feature = "candidate-profiles")]
+            "zensim-d" => Ok(Self::D),
+            #[cfg(any(feature = "training", test))]
+            "zensim-legacy-linear-v0.2" => Ok(Self::LegacyLinearV0_2),
+            _ => Err("unknown zensim profile"),
         }
     }
 }
@@ -729,7 +664,7 @@ impl ProfileParams {
     ///
     /// ```
     /// use zensim::profile::ProfileParams;
-    /// fn my_bake() -> &'static [u8] { include_bytes!("../weights/v47_strict_qat_native_2026-05-27.bin") }
+    /// fn my_bake() -> &'static [u8] { include_bytes!("../weights/rev7_mix_h128_2026-11-03.bin") }
     /// let params = ProfileParams::builder()
     ///     .mlp(my_bake)
     ///     .extended_features(true)
@@ -953,79 +888,27 @@ static PROFILE_PREVIEW_V0_2: ProfileParams = ProfileParams {
     mlp_bytes_compression: None,
 };
 
-/// `ZensimProfile::A` bake bytes — **rotated 2026-05-27 to
-/// `v47-strict-QAT-native`** (`v47_strict_qat_native_2026-05-27.bin`, 27 KB,
-/// sha256 `d0ef7a30…`). This is a bake rotation of the `Profile::A` slot, not
-/// an API change — the `A` name and the metric architecture are
-/// unchanged.
-///
-/// **Why rotated:** the prior V39 bake (`v39_v32plus_spline…`, still backing
-/// `PreviewV0_4`) is *not a correct similarity metric* — it scores
-/// `identity = 0` on every reference and its codec dial is non-invertible
-/// (q-sweep 67.7 % monotone / 53.6 % tied; high-quality encodes collapse to
-/// score 0). v47-strict is **masked-monotone-by-construction** (W1 ≥ 0 on the
-/// 300 sign-safe features, rank_w ≤ 0, α ≡ 1): 0 inversions, 0 above-identity,
-/// `identity = 97.69` (the dial max). Best codec dial measured — q-sweep
-/// **94.33 % monotone / 0.33 % tied**, clean monotone median q5→q95
-/// (1.40→88.50). Global ordering verified: identity 97.69 > honest-q20
-/// 40.36 > channel-invert 12.21 > block-zero 0.00 (the regression-test
-/// ordering V39 inverts).
-///
-/// 372-input MLP (372 → 128 → 64 + per-sample-α + tanh pin), f16+zerobias
-/// encoder + f32 identity passthrough, with a monotone PCHIP dial spline
-/// (`zentrain.output_calibration_spline`, fit in-pass on the projected+
-/// quantized net). Produced by ONE `zensim_mlp_train --manifest
-/// zensim/weights/manifests/v47_strict_qat.toml` pass (QAT-native, no Python
-/// post-step).
-///
-/// **Held-out panel** (vs the prior V39, which it replaces): CID22 0.8657,
-/// KADID 0.7933, TID 0.7927, KonJND 0.4185, AIC-3 0.7680, AIC-4 0.8854.
-/// Costs vs V39 are rank-SROCC on the non-compression analytic-distortion
-/// corpora (KADID/TID −0.13, integrity guards) + KonJND (f16 drops PJND
-/// precision) — V39's higher rank there is moot because its dial is
-/// non-invertible. Methodology (all 8 sub-points):
-/// `benchmarks/v0_qat_native_methodology_2026-05-27.md`. q-sweep:
-/// `benchmarks/qsweep_qat_native_vs_v39_2026-05-27.md`. The prior V39 bytes
-/// were relocated to
-/// `zensim-experimental/weights/v39_v32plus_spline_seed17_2026-05-25.bin`
-/// (backing `zensim_experimental::preview_v0_4()`) for reproducibility.
-///
-/// Gated behind the default-on `deprecated-profiles` feature (with the
-/// deprecated [`ZensimProfile::A`] variant it backs).
-#[cfg(feature = "deprecated-profiles")]
-pub(crate) fn mlp_bake_a_v47_qat() -> &'static [u8] {
-    include_bytes!("../weights/v47_strict_qat_native_byid_2026-09-06.bin")
+/// `ZensimProfile::A` bake: adopted general-purpose H128 monotone ZNPR v3 MLP
+/// (`rev7_mix_h128_2026-11-03.bin`, 24,504 B, sha256 `d5e2a56d…`).
+pub(crate) fn mlp_bake_a_general() -> &'static [u8] {
+    include_bytes!("../weights/rev7_mix_h128_2026-11-03.bin")
 }
 
-/// Generation-A profile params (external `ZensimProfile::A`). Backing
-/// bake recorded in the mapping table in `docs/CODEC_TARGET_METRIC.md`.
-/// Gated behind the default-on `deprecated-profiles` feature.
-#[cfg(feature = "deprecated-profiles")]
+/// Generation-A profile params (`ZensimProfile::A`).
 static PROFILE_A: ProfileParams = ProfileParams {
-    // Linear weights are unused on the MLP path but kept non-empty so
-    // any caller that introspects `params.weights` length without
-    // checking `mlp_bytes.is_some()` sees a sensible (V0_2-equivalent)
-    // value.
-    weights: &WEIGHTS_PREVIEW_V0_2,
+    weights: &A_MAP_WEIGHTS,
     blur_radius: 5,
     blur_passes: 1,
     num_scales: 4,
     bounded_squash: false,
-    // v47-strict-QAT bake carries its own monotone PCHIP spline calibration
-    // via the `zentrain.output_calibration_spline` metadata — the raw MLP
-    // output is dial-honest after the spline applies. No legacy
-    // `100 - 18·d^0.7` transform needed.
     score_mapping_a: 18.0,
     score_mapping_b: 0.7,
     skip_score_mapping: true,
-    mlp_bytes: Some(mlp_bake_a_v47_qat),
+    mlp_bytes: Some(mlp_bake_a_general),
     mlp_bytes_b3: None,
     mlp_primary_mix: 1.0,
-    // v47-strict is a 372-feature bake (extended + IW-pool features).
-    extended_features: true,
-    compute_iw_features: true,
-    // Hard clamp at [0, 100] post-spline (spline output is already
-    // calibrated into the dial range; clamp catches numerical drift).
+    extended_features: false,
+    compute_iw_features: false,
     soft_clamp_score: false,
     extrapolate_score: true,
     ensemble_classifier_bytes: None,
@@ -1034,11 +917,7 @@ static PROFILE_A: ProfileParams = ProfileParams {
 
 /// `ZensimProfile::LegacyLinearV0_2` params — the plain 228-weight linear
 /// V0_2 scoring path (no MLP head), matching [`ProfileParams::builder`]'s
-/// defaults byte-for-byte (which in turn reconstruct the removed
-/// `PreviewV0_2` built-in profile; see commit `493c91cd`). Backs the
-/// doc-hidden `compute_zensim_with_config` /
-/// `compute_zensim_with_ref_and_config` research entry points in
-/// `metric.rs` — nothing else constructs a `Zensim` with this profile.
+/// defaults byte-for-byte.
 #[cfg(any(feature = "training", test))]
 static PROFILE_LEGACY_LINEAR_V0_2: ProfileParams = ProfileParams {
     weights: &WEIGHTS_PREVIEW_V0_2,
@@ -1060,98 +939,207 @@ static PROFILE_LEGACY_LINEAR_V0_2: ProfileParams = ProfileParams {
     mlp_bytes_compression: None,
 };
 
-/// Default B: the exact packed diff+frag-820 artifact, selected 2026-10-19.
-/// SHA256: 89cb4861e2651ff8d4a98bb879feed83a0f9eb3f22b83e644e42eb2291d74b2e.
-pub(crate) fn mlp_bake_b_diff_frag_820() -> &'static [u8] {
-    include_bytes!("../weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin")
+/// `ZensimProfile::B` bake: 288-input `RefMoments2` (`UltraFastRefUnifiedS4`)
+/// certified-monotone ZNPR v3 MLP + PCHIP output calibration spline
+/// (`zensim_b_d1_2026-11-28.bin`, 8,293 B, sha256 `f3af0b7b…`).
+pub(crate) fn mlp_bake_b_codec() -> &'static [u8] {
+    include_bytes!("../weights/zensim_b_d1_2026-11-28.bin")
 }
 
-/// Historical linear B bytes retained for explicit regression controls.
-#[cfg(test)]
-pub(crate) fn linear_bake_b_cid80() -> &'static [u8] {
-    include_bytes!("../weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin")
-}
+/// Fast codec-tuning profile params (`ZensimProfile::B`).
+static PROFILE_B: ProfileParams = ProfileParams {
+    weights: &A_MAP_WEIGHTS,
+    blur_radius: 5,
+    blur_passes: 1,
+    num_scales: 4,
+    bounded_squash: false,
+    score_mapping_a: 18.0,
+    score_mapping_b: 0.7,
+    skip_score_mapping: true,
+    mlp_bytes: Some(mlp_bake_b_codec),
+    mlp_bytes_b3: None,
+    mlp_primary_mix: 1.0,
+    extended_features: false,
+    compute_iw_features: false,
+    soft_clamp_score: false,
+    extrapolate_score: true,
+    ensemble_classifier_bytes: None,
+    mlp_bytes_compression: None,
+};
 
-/// Exact prior B for tests of the historical 372-feature serving contract.
+pub(crate) static A_MAP_WEIGHTS: [f64; 156] = [
+    0.0000000000,
+    0.0374713114,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0002534408,
+    0.0022940503,
+    64.5319059554,
+    0.0025568180,
+    0.0024655971,
+    0.0001182877,
+    5.0947987726,
+    0.6253588192,
+    0.0036665038,
+    0.0012089836,
+    15.7983738285,
+    0.0005742272,
+    0.0000000000,
+    0.5175522882,
+    0.0017844759,
+    0.0000000000,
+    1.3480049939,
+    1.4246254310,
+    0.0302900947,
+    0.0000000000,
+    0.0030975336,
+    0.0021003750,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0025534968,
+    69.2987507117,
+    0.0000000000,
+    0.0000000000,
+    0.0020508776,
+    0.0006647708,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0001735594,
+    0.0001311405,
+    0.0022817212,
+    0.0000000000,
+    0.0024169014,
+    16.1367160769,
+    0.0028778096,
+    0.0000000000,
+    0.0001602903,
+    94.6093105684,
+    14.2170395553,
+    35.3539050513,
+    1.3630743451,
+    68.1526923123,
+    0.0008809755,
+    0.0000000000,
+    0.2013576637,
+    0.0000000000,
+    0.0000000000,
+    0.1249634554,
+    0.0035217432,
+    0.0498144992,
+    0.2131147170,
+    1.7331839707,
+    0.0000000000,
+    61.9252606811,
+    0.0217888369,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0011283888,
+    69.6715917151,
+    0.0000000000,
+    0.0000000000,
+    0.0030681356,
+    0.0508113272,
+    0.0000000000,
+    0.0022822823,
+    0.0000000000,
+    1.0470138384,
+    0.0030747304,
+    0.0031241737,
+    0.0026097417,
+    0.0035396334,
+    64.5861323041,
+    0.0025540825,
+    0.0000000000,
+    0.0000861748,
+    21.9866716620,
+    1.6042001813,
+    1.6650862341,
+    177.6428823130,
+    8.8094144980,
+    74.3890350730,
+    0.0000000000,
+    2.4416214848,
+    0.0000000000,
+    0.0000000000,
+    7.6251827816,
+    2.3284049327,
+    0.0254137606,
+    0.1682704477,
+    0.0000000000,
+    0.0000000000,
+    2.1893370574,
+    1.3307404051,
+    0.3266457358,
+    1.9962771956,
+    2.5501952064,
+    0.0000000000,
+    61.8997311172,
+    0.0000000000,
+    0.0013826336,
+    0.0000029596,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    31.5515340494,
+    0.0000000000,
+    0.0000000000,
+    0.0000000000,
+    0.0006549325,
+    0.0000000000,
+    64.6916010441,
+    0.0023106921,
+    0.0407007643,
+    0.0000418198,
+    117.9545428313,
+    8.0998531896,
+    0.0015372472,
+    771.7280930717,
+    6.7617998299,
+    277.1059304530,
+    396.4838353042,
+    0.0000000000,
+    0.0000000000,
+    13.9788488769,
+    4.8576545185,
+    8.6129380883,
+    0.0182069151,
+    27.1648870672,
+    3.0652861197,
+    0.8003146330,
+    315.2451919583,
+    43.9295462389,
+    0.0023695407,
+    0.0000000000,
+    0.0022416240,
+    0.0000000000,
+    72.4855222582,
+    0.0024129895,
+    0.1189369864,
+    0.0014196010,
+];
+
+/// Fixed 372-feature v1 fixture for internal unit tests of the legacy attribution walk.
 #[cfg(all(test, feature = "custom-profiles"))]
 pub(crate) fn historical_b_for_test() -> ZensimProfile {
     static PARAMS: std::sync::OnceLock<ProfileParams> = std::sync::OnceLock::new();
     ZensimProfile::Custom {
-        name: "historical-linear-B",
+        name: "legacy-full-372",
         params: PARAMS.get_or_init(|| {
             ProfileParams::builder()
-                .mlp(linear_bake_b_cid80)
                 .extended_features(true)
                 .compute_iw_features(true)
-                .skip_score_mapping(true)
-                .extrapolate_score(true)
                 .build()
         }),
     }
 }
-
-/// `ZensimProfile::BHdr` bake bytes — `hdrmix-lasso0.0003-shaped`
-/// (11.8 KB, sha256 `7d7f2123…`): the shaped PU-linear HDR pick, trained on
-/// the **cvvdp-mix** target (`0.5·ssim2 + 0.5·(JOD−6)/4`). Carries the mixed
-/// `winsor_p99` / `quantile_bins` / `signed_cbrt` / `yeo_johnson` shape
-/// recipe, so it was never exposed to the raw-feature tail that afflicted B
-/// SDR. Promoted 2026-07-12 from the prior pure-ssim2 `anchored2` bake
-/// (`373eac56…`, preserved at `weights/bhdr_linear_shaped_anchored2_2026-07-04.bin`).
-/// ⚠ Same-day audit: the UPIQ lift 0.7313→0.7536 is a scoreboard-selected
-/// point estimate (maxT-adjusted p=0.22 — NOT established); vs the prior
-/// bake it wins CID22/TID/KonJND/AIC-3, loses KADID/AIC-4, and its dial is
-/// SDR-anchored (the prior bake's was HDR-anchored). Full audit + numbers:
-/// `benchmarks/bhdr_improvement_split_lineage_2026-07-12.md` §7.
-pub(crate) fn linear_bake_bhdr_shaped() -> &'static [u8] {
-    include_bytes!("../weights/bhdr_linear_shaped_cvvdpmix_byid_2026-09-06.bin")
-}
-
-/// Default SDR profile parameters. Feature IDs, Rev5 and calibration come
-/// from the frozen diff+frag-820 bake through the standard model owner.
-static PROFILE_B: ProfileParams = ProfileParams {
-    weights: &WEIGHTS_PREVIEW_V0_2,
-    blur_radius: 5,
-    blur_passes: 1,
-    num_scales: 4,
-    bounded_squash: false,
-    score_mapping_a: 18.0,
-    score_mapping_b: 0.7,
-    skip_score_mapping: true,
-    mlp_bytes: Some(mlp_bake_b_diff_frag_820),
-    mlp_bytes_b3: None,
-    mlp_primary_mix: 1.0,
-    extended_features: true,
-    compute_iw_features: true,
-    soft_clamp_score: false,
-    extrapolate_score: true,
-    ensemble_classifier_bytes: None,
-    mlp_bytes_compression: None,
-};
-
-/// Generation-B HDR profile params. Identical runtime shape to `PROFILE_B`;
-/// the shaped-feature dispatch happens via the bake's transform metadata.
-/// Callers MUST feed absolute-luminance content through the PU-linear
-/// feature path (see the `BHdr` variant docs) — SDR sRGB input is
-/// out-of-domain for this bake.
-static PROFILE_B_HDR: ProfileParams = ProfileParams {
-    weights: &WEIGHTS_PREVIEW_V0_2,
-    blur_radius: 5,
-    blur_passes: 1,
-    num_scales: 4,
-    bounded_squash: false,
-    score_mapping_a: 18.0,
-    score_mapping_b: 0.7,
-    skip_score_mapping: true,
-    mlp_bytes: Some(linear_bake_bhdr_shaped),
-    mlp_bytes_b3: None,
-    mlp_primary_mix: 1.0,
-    extended_features: true,
-    compute_iw_features: true,
-    soft_clamp_score: false,
-    extrapolate_score: true,
-    ensemble_classifier_bytes: None,
-    mlp_bytes_compression: None,
-};
 
 /// C SDR candidate bake, with explicit feature IDs (September 7, 2026).
 /// Weights/spline are retained from the August 29 artifact; its original bytes
@@ -1786,14 +1774,14 @@ mod profile_b_tests {
     }
 
     #[test]
-    fn profile_b_loads_scores_and_holds_identity() {
+    fn profile_a_and_b_load_score_and_hold_identity() {
         let (w, h) = (64usize, 64usize);
         let refe = synth(w, h, 7);
         let mut dist = refe.clone();
         for v in dist.iter_mut().step_by(5) {
             *v = v.saturating_sub(20);
         }
-        for profile in [ZensimProfile::B, ZensimProfile::BHdr] {
+        for profile in [ZensimProfile::A, ZensimProfile::B] {
             let z = Zensim::new(profile);
             let src = StridedBytes::try_new(&refe, w, h, w * 3, PixelFormat::Srgb8Rgb).unwrap();
             let dst = StridedBytes::try_new(&dist, w, h, w * 3, PixelFormat::Srgb8Rgb).unwrap();
@@ -1808,62 +1796,102 @@ mod profile_b_tests {
                 "{profile}: distorted score sane+below identity, got {s}"
             );
         }
+        assert_eq!(ZensimProfile::A.name(), "zensim-a");
         assert_eq!(ZensimProfile::B.name(), "zensim-b");
-        assert_eq!(ZensimProfile::BHdr.name(), "zensim-b-hdr");
+        assert_eq!(ZensimProfile::latest(), ZensimProfile::A);
+        assert_eq!(ZensimProfile::latest_preview(), ZensimProfile::A);
+        assert_eq!(ZensimProfile::codec_target(), ZensimProfile::B);
+        assert_eq!("zensim-a".parse::<ZensimProfile>(), Ok(ZensimProfile::A));
+        assert_eq!("zensim-b".parse::<ZensimProfile>(), Ok(ZensimProfile::B));
+        assert!("zensim-b-hdr".parse::<ZensimProfile>().is_err());
     }
 
-    /// Both shipped B bakes MUST carry `feature_transforms` so the runtime
-    /// dispatches `predict_transformed` and winsorizes the input tail. B
-    /// SDR carries 372 `winsor_p99`; BHdr carries the mixed shape recipe.
-    /// This guards against a future re-bake silently reverting to the raw
-    /// `predict` path — which is exactly what exposed the f155
-    /// tiny-screen-content tail (raw min -1131) before 2026-07-05. See
-    /// benchmarks/provenance_best_results_2026-07-04.md §f155.
     #[test]
-    fn both_b_bakes_carry_winsorizing_transforms() {
-        for (profile, loader) in [
-            ("historical B", linear_bake_b_cid80 as fn() -> &'static [u8]),
-            ("BHdr", linear_bake_bhdr_shaped),
-        ] {
-            let model = crate::mlp::Model::from_bytes(loader()).expect("bake parses");
-            assert!(
-                model.has_nontrivial_feature_transforms(),
-                "{profile}: bake must carry feature_transforms (winsor guard); \
-                 a raw bake reintroduces the f155 tail"
-            );
-        }
+    fn shipped_a_and_b_sha256_pinned() {
+        use sha2::{Digest, Sha256};
+        let sha = |bytes: &[u8]| -> String {
+            let mut hasher = Sha256::new();
+            hasher.update(bytes);
+            hasher
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let a = mlp_bake_a_general();
+        assert_eq!(a.len(), 24_504, "A weight byte length changed");
+        assert_eq!(
+            sha(a),
+            "d5e2a56db35c32620d9f9d9c19ba3bc78bd8fea2b8cd933cde8447428d85e62a",
+            "A weight bytes do not match pinned rev7_mix_h128_2026-11-03.bin"
+        );
+        let b = mlp_bake_b_codec();
+        assert_eq!(b.len(), 8_293, "B weight byte length changed");
+        assert_eq!(
+            sha(b),
+            "f3af0b7bc11a8e10773a32ff8de553ea8495398f94ef4c50ca4b2acde8369af6",
+            "B weight bytes do not match pinned zensim_b_d1_2026-11-28.bin"
+        );
     }
 }
 
 #[cfg(test)]
 mod profile_b_routing_tests {
     use super::*;
-    use crate::Zensim;
+    use crate::{HdrEncoding, PixelFormat, StridedBytes, Zensim};
 
     #[test]
-    fn b_routes_to_hdr_weights_on_the_nits_path() {
+    fn b_routes_nits_path_to_compute_hdr() {
         let (w, h) = (64usize, 64usize);
         let mut refe = vec![0.0f32; w * h * 3];
-        for (i, v) in refe.iter_mut().enumerate() {
-            *v = 1.0 + 180.0 * ((i % 97) as f32 / 97.0);
+        let mut refe_rgba = vec![0.0f32; w * h * 4];
+        for i in 0..w * h {
+            for c in 0..3 {
+                let v = 1.0 + 180.0 * (((i * 3 + c) % 97) as f32 / 97.0);
+                refe[i * 3 + c] = v;
+                refe_rgba[i * 4 + c] = v;
+            }
+            refe_rgba[i * 4 + 3] = 1.0;
         }
         let mut dist = refe.clone();
-        for v in dist.iter_mut().skip(1).step_by(4) {
-            *v *= 0.7;
+        let mut dist_rgba = refe_rgba.clone();
+        for i in 0..w * h {
+            for c in 0..3 {
+                if (i * 3 + c) % 4 == 1 {
+                    dist[i * 3 + c] *= 0.7;
+                    dist_rgba[i * 4 + c] *= 0.7;
+                }
+            }
         }
         let sb = Zensim::new(ZensimProfile::B)
             .compute_pu_linear(&refe, &dist, w, h, w * 3, w * 3)
             .unwrap()
             .score();
-        let sh = Zensim::new(ZensimProfile::BHdr)
-            .compute_pu_linear(&refe, &dist, w, h, w * 3, w * 3)
+        let src_hdr = StridedBytes::with_alpha_mode(
+            bytemuck::cast_slice(&refe_rgba),
+            w,
+            h,
+            w * 16,
+            PixelFormat::LinearF32Rgba,
+            crate::AlphaMode::Opaque,
+        );
+        let dst_hdr = StridedBytes::with_alpha_mode(
+            bytemuck::cast_slice(&dist_rgba),
+            w,
+            h,
+            w * 16,
+            PixelFormat::LinearF32Rgba,
+            crate::AlphaMode::Opaque,
+        );
+        let sh = Zensim::new(ZensimProfile::B)
+            .compute_hdr(&src_hdr, &dst_hdr, HdrEncoding::Linear)
             .unwrap()
             .score();
-        assert!(
-            (sb - sh).abs() < 1e-12,
-            "B on nits must equal BHdr (routed): {sb} vs {sh}"
+        assert_eq!(
+            sb.to_bits(),
+            sh.to_bits(),
+            "B on nits must equal B compute_hdr"
         );
-        // Identity via the routed path still honors the contract.
         let ident = Zensim::new(ZensimProfile::B)
             .compute_pu_linear(&refe, &refe, w, h, w * 3, w * 3)
             .unwrap()
@@ -1937,35 +1965,19 @@ mod descriptor_hdr_routing_tests {
     fn compute_routes_descriptor_flagged_hdr_to_pu_linear() {
         let (w, h) = (64usize, 64usize);
         let (src, dst, r_rgb, d_rgb) = nits_pair(w, h);
-        // B always; the deprecated A only when its feature is on.
-        #[allow(deprecated)]
-        let profiles: &[ZensimProfile] = &[
-            ZensimProfile::B,
-            #[cfg(feature = "deprecated-profiles")]
-            ZensimProfile::A,
-        ];
-        for &profile in profiles {
+        for profile in [ZensimProfile::A, ZensimProfile::B] {
             let z = Zensim::new(profile);
             let via_compute = z.compute(&src, &dst).unwrap().score();
             let via_pu = z
                 .compute_pu_linear(&r_rgb, &d_rgb, w, h, w * 3, w * 3)
                 .unwrap()
                 .score();
-            assert!(
-                (via_compute - via_pu).abs() < 1e-12,
+            assert_eq!(
+                via_compute.to_bits(),
+                via_pu.to_bits(),
                 "{profile}: compute() must route to pu_linear: {via_compute} vs {via_pu}"
             );
         }
-        // B on descriptor-HDR == BHdr (the routed weights).
-        let b = Zensim::new(ZensimProfile::B)
-            .compute(&src, &dst)
-            .unwrap()
-            .score();
-        let bh = Zensim::new(ZensimProfile::BHdr)
-            .compute(&src, &dst)
-            .unwrap()
-            .score();
-        assert!((b - bh).abs() < 1e-12);
     }
 }
 
@@ -2459,26 +2471,10 @@ mod dense_bake_flip_gate {
     /// The RETIRED wide bytes for each flipped profile, still committed.
     /// `include_bytes!` rather than a filesystem read so the gate cannot be
     /// disarmed by a missing file at test time.
-    #[cfg(feature = "deprecated-profiles")]
-    const WIDE_A: &[u8] = include_bytes!("../weights/v47_strict_qat_native_2026-05-27.bin");
-    const WIDE_B: &[u8] =
-        include_bytes!("../weights/b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07.bin");
-    const WIDE_BHDR: &[u8] =
-        include_bytes!("../weights/bhdr_linear_shaped_cvvdpmix_2026-07-12.bin");
     #[cfg(feature = "candidate-profiles")]
     const WIDE_D: &[u8] =
         include_bytes!("../weights/d_sdr_add156_id100_negrich_dial_2026-09-05.bin");
 
-    #[cfg(feature = "deprecated-profiles")]
-    fn wide_a() -> &'static [u8] {
-        WIDE_A
-    }
-    fn wide_b() -> &'static [u8] {
-        WIDE_B
-    }
-    fn wide_bhdr() -> &'static [u8] {
-        WIDE_BHDR
-    }
     #[cfg(feature = "candidate-profiles")]
     fn wide_d() -> &'static [u8] {
         WIDE_D
@@ -2599,58 +2595,6 @@ mod dense_bake_flip_gate {
     }
 
     #[test]
-    fn profile_b_dense_bake_scores_bit_identically_to_its_retired_wide_bake() {
-        let dense = with_bake(&super::PROFILE_B, super::linear_bake_b_cid80);
-        assert_flipped(&dense, WIDE_B, "historical B");
-        let dense = Box::leak(Box::new(dense));
-        let twin: &'static ProfileParams =
-            Box::leak(Box::new(with_bake(&super::PROFILE_B, wide_b)));
-        assert_same_on_cells(
-            ZensimProfile::Custom {
-                name: "historical-B-dense",
-                params: dense,
-            },
-            ZensimProfile::Custom {
-                name: "B-wide-twin",
-                params: twin,
-            },
-            "B",
-        );
-    }
-
-    #[test]
-    fn profile_bhdr_dense_bake_scores_bit_identically_to_its_retired_wide_bake() {
-        assert_flipped(&super::PROFILE_B_HDR, WIDE_BHDR, "BHdr");
-        let twin: &'static ProfileParams =
-            Box::leak(Box::new(with_bake(&super::PROFILE_B_HDR, wide_bhdr)));
-        assert_same_on_cells(
-            ZensimProfile::BHdr,
-            ZensimProfile::Custom {
-                name: "BHdr-wide-twin",
-                params: twin,
-            },
-            "BHdr",
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "deprecated-profiles")]
-    #[allow(deprecated)]
-    fn profile_a_dense_bake_scores_bit_identically_to_its_retired_wide_bake() {
-        assert_flipped(&super::PROFILE_A, WIDE_A, "A");
-        let twin: &'static ProfileParams =
-            Box::leak(Box::new(with_bake(&super::PROFILE_A, wide_a)));
-        assert_same_on_cells(
-            ZensimProfile::A,
-            ZensimProfile::Custom {
-                name: "A-wide-twin",
-                params: twin,
-            },
-            "A",
-        );
-    }
-
-    #[test]
     #[cfg(feature = "candidate-profiles")]
     fn c_pair_dense_bakes_match_corrected_wide_twins() {
         fn wide_c() -> &'static [u8] {
@@ -2680,19 +2624,9 @@ mod dense_bake_flip_gate {
         }
     }
 
-    /// Dense and wide twins agree bit for bit at EVERY dispatch tier the host
-    /// can reach, not only the native one. Per-tier scores differ from each
-    /// other (scalar against SIMD); what must hold is that both arms of each
-    /// pair land on the same bits within a tier. Cells: the 1153-wide
-    /// column-tile path and the geometries CI run 38104576912 failed on
-    /// (C 200×150 and A 126×93 on macOS arm64, D 577×80 on macOS Intel), for
-    /// all six flipped pairs.
     #[test]
-    #[cfg(all(feature = "candidate-profiles", feature = "deprecated-profiles"))]
-    #[allow(deprecated)]
+    #[cfg(feature = "candidate-profiles")]
     fn dense_and_wide_agree_at_every_dispatch_tier() {
-        // Toggles SIMD tiers: always alone in its own process, so no other test in
-        // this binary can see a tier change.
         if !crate::ssim_form::run_in_own_process(
             "profile::dense_bake_flip_gate::dense_and_wide_agree_at_every_dispatch_tier",
             "DENSE_WIDE_EVERY_TIER_OK",
@@ -2707,20 +2641,7 @@ mod dense_bake_flip_gate {
             include_bytes!("../weights/c_hdr_l1t1944_2026-08-29.bin")
         }
         let pairs: Vec<(ZensimProfile, ZensimProfile, &str)> = [
-            (ZensimProfile::A, wide_a as fn() -> &'static [u8], "A"),
-            (
-                ZensimProfile::Custom {
-                    name: "historical-B-dense",
-                    params: Box::leak(Box::new(with_bake(
-                        &super::PROFILE_B,
-                        super::linear_bake_b_cid80,
-                    ))),
-                },
-                wide_b,
-                "historical B",
-            ),
-            (ZensimProfile::BHdr, wide_bhdr, "BHdr"),
-            (ZensimProfile::C, wide_c, "C"),
+            (ZensimProfile::C, wide_c as fn() -> &'static [u8], "C"),
             (ZensimProfile::CHdr, wide_chdr, "CHdr"),
             (ZensimProfile::D, wide_d, "D"),
         ]
@@ -2751,15 +2672,13 @@ mod dense_bake_flip_gate {
         println!("DENSE_WIDE_EVERY_TIER_OK");
     }
 
-    /// Every shipped scoring bake declares exactly its consumed input IDs.
+    /// Every shipped `feature_v2` scoring bake declares its consumed input IDs,
+    /// while `ZensimProfile::B` carries its 288 `RefMoments2` inputs positionally.
     #[test]
-    #[cfg(all(feature = "candidate-profiles", feature = "deprecated-profiles"))]
+    #[cfg(feature = "candidate-profiles")]
     fn all_shipped_bakes_declare_exactly_the_ids_they_read() {
-        #[allow(deprecated)]
-        let dense: [(&str, &ProfileParams); 6] = [
+        let dense: [(&str, &ProfileParams); 4] = [
             ("A", &super::PROFILE_A),
-            ("B", &super::PROFILE_B),
-            ("BHdr", &super::PROFILE_B_HDR),
             ("D", &super::PROFILE_D),
             ("C", &super::PROFILE_C),
             ("CHdr", &super::PROFILE_C_HDR),
@@ -2791,5 +2710,9 @@ mod dense_bake_flip_gate {
                 m.n_inputs()
             );
         }
+        let b_model = crate::mlp::Model::from_bytes(super::PROFILE_B.mlp_bytes.unwrap()()).unwrap();
+        assert_eq!(b_model.caller_input_width(), 288);
+        assert_eq!(b_model.n_inputs(), 288);
+        assert!(crate::declared_feature_ids(&b_model).is_none());
     }
 }

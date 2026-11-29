@@ -1,0 +1,23 @@
+# Adopted fast codec-target ZensimProfile::B (zensim-b) RefMoments2 bake (ultrafast-D1, 2026-11-28).
+[bake]
+name = "zensim-b"
+internal_version = "refmoments2-ultrafast-d1-mixf3-seed0"
+file = "../zensim_b_d1_2026-11-28.bin"
+sha256 = "f3af0b7bc11a8e10773a32ff8de553ea8495398f94ef4c50ca4b2acde8369af6"
+file_bytes = 8293
+n_inputs = 288
+caller_input_width = 288
+date = "2026-11-28"
+output_disposition = "existing bake calibration; extrapolate_score"
+corruption_head = false
+jnd_calibration = false
+
+[provenance]
+packed_model_sha256 = "f3af0b7bc11a8e10773a32ff8de553ea8495398f94ef4c50ca4b2acde8369af6"
+selection_epoch_rule = "last"
+seed_index = 0
+recipe = "ultrafastunified-d1-mixf3"
+
+[qualification]
+status = "owner-adopted fast codec-target model (ZensimProfile::B / codec_target()); 100% bit-identical to imazen/zensim feat/zensim-b"
+record = "benchmarks/zensim_b_hdr_validation_2026-11-28.md"

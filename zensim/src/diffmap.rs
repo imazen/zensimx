@@ -737,6 +737,20 @@ impl DiffmapResult {
     pub fn height(&self) -> usize {
         self.height
     }
+
+    pub(crate) fn from_parts_internal(
+        result: ZensimResult,
+        diffmap: Vec<f32>,
+        width: usize,
+        height: usize,
+    ) -> Self {
+        Self {
+            result,
+            diffmap,
+            width,
+            height,
+        }
+    }
 }
 
 impl crate::metric::Zensim {
@@ -775,6 +789,27 @@ impl crate::metric::Zensim {
 
         let width = distorted.width();
         let height = distorted.height();
+        crate::metric::reject_hdr_input(distorted)?;
+        if self.profile() == crate::ZensimProfile::B {
+            let warm = precomputed
+                .b_ref
+                .as_deref()
+                .ok_or(ZensimError::ModelLoadFailed {
+                    reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+                })?;
+            return crate::moments2::compute_b_with_ref_and_diffmap(
+                self,
+                warm,
+                distorted,
+                options,
+                self.parallel(),
+            );
+        }
+        if precomputed.b_ref.is_some() {
+            return Err(ZensimError::ModelLoadFailed {
+                reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+            });
+        }
         self.check_stop()?;
         let config = config_from_params(params, self.parallel());
         crate::metric::check_profile_route(params, &config)?;
@@ -970,6 +1005,29 @@ impl crate::metric::Zensim {
                 return Err(ZensimError::InvalidDataLength);
             }
         }
+        if self.profile() == crate::ZensimProfile::B {
+            let warm = precomputed
+                .b_ref
+                .as_deref()
+                .ok_or(ZensimError::ModelLoadFailed {
+                    reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+                })?;
+            return crate::moments2::compute_b_with_ref_and_diffmap_linear_planar(
+                self,
+                warm,
+                planes,
+                width,
+                height,
+                stride,
+                options,
+                self.parallel(),
+            );
+        }
+        if precomputed.b_ref.is_some() {
+            return Err(ZensimError::ModelLoadFailed {
+                reason: "reference cache pyramid family differs from scorer; precompute with this profile",
+            });
+        }
 
         self.check_stop()?;
         let config = config_from_params(params, self.parallel());
@@ -1157,6 +1215,8 @@ impl crate::metric::Zensim {
         distorted: &impl ImageSource,
         options: impl Into<DiffmapOptions>,
     ) -> Result<DiffmapResult, ZensimError> {
+        crate::metric::reject_hdr_input(source)?;
+        crate::metric::reject_hdr_input(distorted)?;
         validate_pair(source, distorted)?;
         // ONE identity owner for every entry that holds both images
         // (`metric::images_byte_identical` -> `identical_result_at`, reached
@@ -1236,94 +1296,153 @@ mod tests {
         for &(w, h) in &[(37usize, 29usize), (64usize, 64usize), (129usize, 128usize)] {
             let px = synth(w, h);
             let img = RgbSlice::new(&px, w, h);
-            let z = crate::Zensim::new(ZensimProfile::BHdr);
-            let baseline = z.compute(&img, &img).unwrap().score();
-            assert_eq!(baseline, 100.0, "compute must certify identity at {w}x{h}");
+            for profile in [ZensimProfile::A, ZensimProfile::B] {
+                let z = crate::Zensim::new(profile);
+                let baseline = z.compute(&img, &img).unwrap().score();
+                assert_eq!(
+                    baseline, 100.0,
+                    "{profile}: compute must certify identity at {w}x{h}"
+                );
+                let pre = z.precompute_reference(&img).unwrap();
+                let mut scratch = crate::ZensimScratch::default();
 
-            #[allow(unused_mut)]
-            let mut got: Vec<(&'static str, f64)> = vec![
-                (
-                    "compute_with_codec_hint",
-                    z.compute_with_codec_hint(&img, &img, None).unwrap().score(),
-                ),
-                (
-                    "compute_extended_features",
-                    z.compute_extended_features(&img, &img).unwrap().score(),
-                ),
-                (
-                    "compute_streaming_strips_default",
-                    z.compute_streaming_strips_default(&img, &img)
+                let mut got: Vec<(&'static str, f64)> = vec![
+                    (
+                        "compute_with_codec_hint",
+                        z.compute_with_codec_hint(&img, &img, None).unwrap().score(),
+                    ),
+                    (
+                        "compute_streaming_strips_default",
+                        z.compute_streaming_strips_default(&img, &img)
+                            .unwrap()
+                            .score(),
+                    ),
+                    (
+                        "compute_with_diffmap",
+                        z.compute_with_diffmap(&img, &img, DiffmapWeighting::default())
+                            .unwrap()
+                            .score(),
+                    ),
+                    (
+                        "compute_with_ref",
+                        z.compute_with_ref(&pre, &img).unwrap().score(),
+                    ),
+                    (
+                        "compute_with_ref_into",
+                        z.compute_with_ref_into(&pre, &img, &mut scratch)
+                            .unwrap()
+                            .score(),
+                    ),
+                    (
+                        "compute_with_ref_streaming_strips_default",
+                        z.compute_with_ref_streaming_strips_default(&pre, &img)
+                            .unwrap()
+                            .score(),
+                    ),
+                    (
+                        "compute_with_ref_and_diffmap",
+                        z.compute_with_ref_and_diffmap(&pre, &img, DiffmapWeighting::default())
+                            .unwrap()
+                            .score(),
+                    ),
+                ];
+                if profile == ZensimProfile::B {
+                    got.push((
+                        "compute_extended_features",
+                        z.compute_extended_features(&img, &img).unwrap().score(),
+                    ));
+                }
+                if w >= 8 && h >= 8 {
+                    let planes: [Vec<f32>; 3] = core::array::from_fn(|c| {
+                        px.iter()
+                            .map(|p| crate::color::srgb_u8_to_linear(p[c]))
+                            .collect::<Vec<f32>>()
+                    });
+                    let planar_ref = z
+                        .precompute_reference_linear_planar(
+                            [&planes[0], &planes[1], &planes[2]],
+                            w,
+                            h,
+                            w,
+                        )
+                        .unwrap();
+                    got.push((
+                        "compute_with_ref_and_diffmap_linear_planar",
+                        z.compute_with_ref_and_diffmap_linear_planar(
+                            &planar_ref,
+                            [&planes[0], &planes[1], &planes[2]],
+                            w,
+                            h,
+                            w,
+                            DiffmapWeighting::default(),
+                        )
                         .unwrap()
                         .score(),
-                ),
-                (
-                    "compute_with_diffmap",
-                    z.compute_with_diffmap(&img, &img, DiffmapWeighting::default())
-                        .unwrap()
-                        .score(),
-                ),
-            ];
-            #[cfg(feature = "training")]
-            got.push((
-                "compute_all_features",
-                z.compute_all_features(&img, &img).unwrap().score(),
-            ));
+                    ));
+                }
+                #[cfg(feature = "training")]
+                got.push((
+                    "compute_all_features",
+                    z.compute_all_features(&img, &img).unwrap().score(),
+                ));
+
+                for (name, score) in got {
+                    if score != baseline {
+                        failures.push(format!(
+                            "{profile} {w}x{h} {name}: {score} != compute {baseline}"
+                        ));
+                    }
+                }
+
+                // The diffmap itself must be exactly zero, not "small".
+                let dm = z
+                    .compute_with_diffmap(&img, &img, DiffmapWeighting::default())
+                    .unwrap();
+                if dm.diffmap().iter().any(|v| *v != 0.0) {
+                    let max = dm.diffmap().iter().copied().fold(0.0f32, f32::max);
+                    failures.push(format!(
+                        "{profile} {w}x{h} compute_with_diffmap map max {max} != 0"
+                    ));
+                }
+            }
+
             #[cfg(all(feature = "custom-profiles", feature = "feature-regime-v2"))]
             {
-                // The fused folded-944 entry takes source AND reference AND
-                // distorted, so unlike the rest of the attribution family it
-                // CAN reach the identity owner. Its `ZensimResult` is the v1
-                // walk's under this profile, so it must agree with `compute`.
+                let z_v2 = crate::Zensim::new(ZensimProfile::PreviewV0_2);
                 let mut session = crate::Fused944Session::new();
-                got.push((
-                    "compute_folded944_score_and_attribution",
-                    z.compute_folded944_score_and_attribution(
+                let s944 = z_v2
+                    .compute_folded944_score_and_attribution(
                         &img,
-                        &z.precompute_reference(&img).unwrap(),
+                        &z_v2.precompute_reference(&img).unwrap(),
                         &img,
                         &[0.0; 944],
                         &mut session,
                     )
                     .unwrap()
                     .0
-                    .score(),
-                ));
-                // The dynamic-candidate surface. A one-input identity bake is
-                // enough: what is under test is which branch runs, not the
-                // model. `BakeScorer` takes the source image on both entries,
-                // so the identity owner is reachable there.
+                    .score();
+                if s944 != 100.0 {
+                    failures.push(format!(
+                        "{w}x{h} compute_folded944_score_and_attribution: {s944} != 100.0"
+                    ));
+                }
                 let model = zenpredict::Model::from_bytes(&minimal_bake()).unwrap();
                 let mut scorer = crate::BakeScorer::new(&model).unwrap().with_parallel(false);
-                got.push((
-                    "BakeScorer::compute",
-                    scorer.compute(&img, &img, None).unwrap().score(),
-                ));
-                let mut scorer = crate::BakeScorer::new(&model).unwrap().with_parallel(false);
-                got.push((
-                    "SteeringSession::compute",
-                    scorer
-                        .prepare_steering(&img, 8)
-                        .unwrap()
-                        .compute(&img, None)
-                        .unwrap()
-                        .result()
-                        .score(),
-                ));
-            }
-
-            for (name, score) in got {
-                if score != baseline {
-                    failures.push(format!("{w}x{h} {name}: {score} != compute {baseline}"));
+                let sb = scorer.compute(&img, &img, None).unwrap().score();
+                if sb != 100.0 {
+                    failures.push(format!("{w}x{h} BakeScorer::compute: {sb} != 100.0"));
                 }
-            }
-
-            // The diffmap itself must be exactly zero, not "small".
-            let dm = z
-                .compute_with_diffmap(&img, &img, DiffmapWeighting::default())
-                .unwrap();
-            if dm.diffmap().iter().any(|v| *v != 0.0) {
-                let max = dm.diffmap().iter().copied().fold(0.0f32, f32::max);
-                failures.push(format!("{w}x{h} compute_with_diffmap map max {max} != 0"));
+                let mut scorer = crate::BakeScorer::new(&model).unwrap().with_parallel(false);
+                let ss = scorer
+                    .prepare_steering(&img, 8)
+                    .unwrap()
+                    .compute(&img, None)
+                    .unwrap()
+                    .result()
+                    .score();
+                if ss != 100.0 {
+                    failures.push(format!("{w}x{h} SteeringSession::compute: {ss} != 100.0"));
+                }
             }
         }
         assert!(
@@ -1331,86 +1450,6 @@ mod tests {
             "entry points disagreeing with compute on an identical pair:\n{}",
             failures.join("\n")
         );
-    }
-
-    /// The reference-cached family takes an XYB pyramid, not the source
-    /// pixels, so it cannot invoke the identity owner. This pins that these
-    /// entries score the pair through the model (a finite, non-100 number)
-    /// rather than silently claiming identity by some second, weaker test
-    /// (a zero feature row is not evidence of identical pixels).
-    #[test]
-    fn identity_is_undecidable_without_the_source() {
-        let (w, h) = (129usize, 128usize);
-        let px = synth(w, h);
-        let img = RgbSlice::new(&px, w, h);
-        let z = crate::Zensim::new(ZensimProfile::BHdr);
-        let pre = z.precompute_reference(&img).unwrap();
-        let mut scratch = crate::ZensimScratch::default();
-
-        let mut scores: Vec<(&'static str, f64)> = vec![
-            (
-                "compute_with_ref",
-                z.compute_with_ref(&pre, &img).unwrap().score(),
-            ),
-            (
-                "compute_with_ref_into",
-                z.compute_with_ref_into(&pre, &img, &mut scratch)
-                    .unwrap()
-                    .score(),
-            ),
-            (
-                "compute_with_ref_streaming_strips_default",
-                z.compute_with_ref_streaming_strips_default(&pre, &img)
-                    .unwrap()
-                    .score(),
-            ),
-            (
-                "compute_with_ref_and_diffmap",
-                z.compute_with_ref_and_diffmap(&pre, &img, DiffmapWeighting::default())
-                    .unwrap()
-                    .score(),
-            ),
-        ];
-        // The planar entry has the same shape: a linear-f32 reference cache,
-        // no source pixels to compare against.
-        let planes: [Vec<f32>; 3] = core::array::from_fn(|c| {
-            px.iter()
-                .map(|p| f32::from(p[c]) / 255.0)
-                .collect::<Vec<f32>>()
-        });
-        let planar_ref = z
-            .precompute_reference_linear_planar([&planes[0], &planes[1], &planes[2]], w, h, w)
-            .unwrap();
-        scores.push((
-            "compute_with_ref_and_diffmap_linear_planar",
-            z.compute_with_ref_and_diffmap_linear_planar(
-                &planar_ref,
-                [&planes[0], &planes[1], &planes[2]],
-                w,
-                h,
-                w,
-                DiffmapWeighting::default(),
-            )
-            .unwrap()
-            .score(),
-        ));
-        #[cfg(all(feature = "custom-profiles", feature = "feature-regime-v2"))]
-        scores.push((
-            "compute_with_ref_score_and_attribution",
-            z.compute_with_ref_score_and_attribution(&pre, &img, &[0.0; 156])
-                .unwrap()
-                .0
-                .score(),
-        ));
-
-        for (name, score) in scores {
-            assert!(score.is_finite(), "{name} must still produce a score");
-            assert_ne!(
-                score, 100.0,
-                "{name} now certifies identity — the limitation is gone, move it \
-                 into identity_agrees_across_every_scoring_entry"
-            );
-        }
     }
 
     /// Near-identity must NOT be short-circuited: a single 1-LSB pixel change
@@ -1950,7 +1989,7 @@ mod tests {
                 dst[y * w + x] = p;
             }
         }
-        let z = crate::Zensim::new(ZensimProfile::B);
+        let z = crate::Zensim::new(ZensimProfile::A);
         let s = RgbSlice::new(&src, w, h);
         let d = RgbSlice::new(&dst, w, h);
         let base_opts = super::DiffmapOptions {

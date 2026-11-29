@@ -1108,12 +1108,15 @@ impl<'a> BakeScorer<'a> {
         self.check_pixel_revision()?;
         validate_pair(source, distorted)?;
         check_within_max_pixels(source.width(), source.height(), Some(120_000_000))?;
-        // BHdr supplies the established four-scale pixel front end. The
-        // candidate's own plan determines which feature families run; BHdr's
+        // PreviewV0_2 supplies the established four-scale pixel front end. The
+        // candidate's own plan determines which feature families run; PreviewV0_2's
         // weights only fill the intermediate result and are never returned.
-        let params = ZensimProfile::BHdr.params();
+        let params = ZensimProfile::PreviewV0_2.params();
         let mut config =
             config_from_params(params, crate::metric::effective_parallel(self.parallel));
+        config.compute_all_features = true;
+        config.extended_features = true;
+        config.compute_iw_features = true;
         config.formula_revision = Some(self.plan()?.compute.formula_revision);
         let plan = self.plan()?;
         if plan.compute.formula_revision >= crate::feature_defs::FormulaRevision::Rev5 {
@@ -1256,9 +1259,12 @@ impl<'a> BakeScorer<'a> {
             });
         }
         if crate::feature_v2::retained_ref_feed_admits(precomputed, distorted, &plan) {
-            let params = ZensimProfile::BHdr.params();
+            let params = ZensimProfile::PreviewV0_2.params();
             let mut config =
                 config_from_params(params, crate::metric::effective_parallel(self.parallel));
+            config.compute_all_features = true;
+            config.extended_features = true;
+            config.compute_iw_features = true;
             config.formula_revision = Some(self.plan()?.compute.formula_revision);
             if let Some(mut result) = crate::fold_engine::compute_fold_backed_with_ref_plan(
                 precomputed,
@@ -1441,9 +1447,12 @@ impl<'a> BakeScorer<'a> {
                 reason: "reference cache sampling contract differs from model",
             });
         }
-        let params = ZensimProfile::BHdr.params();
+        let params = ZensimProfile::PreviewV0_2.params();
         let mut config =
             config_from_params(params, crate::metric::effective_parallel(self.parallel));
+        config.compute_all_features = true;
+        config.extended_features = true;
+        config.compute_iw_features = true;
         config.formula_revision = Some(self.plan()?.compute.formula_revision);
         #[cfg(feature = "corruption-head")]
         let has_corruption_gate = self.corruption.is_some();
@@ -1598,7 +1607,7 @@ impl<'a> BakeScorer<'a> {
         }
         let mut max_removals = Vec::new();
         let mut moment_removals = Vec::new();
-        let (_, attribution) = Zensim::new(ZensimProfile::BHdr)
+        let (_, attribution) = Zensim::new(ZensimProfile::A)
             .with_parallel(crate::metric::effective_parallel(self.parallel))
             .attribution_from_retention_binned(
                 precomputed,
@@ -4784,7 +4793,7 @@ mod revision_contract_tests {
         let (rs, ds) = (RgbSlice::new(&src, w, h), RgbSlice::new(&dst, w, h));
         let shipped = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin"
+            "/weights/rev7_mix_h128_2026-11-03.bin"
         ))
         .unwrap();
         // A revision-6 bake over the SSIM mean and deviation pools and the
@@ -4942,9 +4951,9 @@ mod map_split_tests {
     fn shipped_b() -> Vec<u8> {
         std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin"
+            "/weights/rev7_mix_h128_2026-11-03.bin"
         ))
-        .expect("B bake")
+        .expect("A bake")
     }
 
     /// `(id, map sum, feature, sensitivity)` for every feature the bake's map
@@ -4980,7 +4989,7 @@ mod map_split_tests {
             .map(|id| {
                 let mut one = vec![0.0f64; spatial.len()];
                 one[id] = 1.0;
-                let (_, a) = crate::Zensim::new(crate::ZensimProfile::BHdr)
+                let (_, a) = crate::Zensim::new(crate::ZensimProfile::A)
                     .with_parallel(false)
                     .attribution_from_retention_binned(
                         &pre,

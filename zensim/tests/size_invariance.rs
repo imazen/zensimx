@@ -14,8 +14,8 @@ fn solid(n: usize, c: [u8; 3]) -> Vec<[u8; 3]> {
     vec![c; n * n]
 }
 
-fn profiles() -> [ZensimProfile; 1] {
-    [ZensimProfile::A]
+fn profiles() -> [ZensimProfile; 2] {
+    [ZensimProfile::A, ZensimProfile::B]
 }
 
 #[test]

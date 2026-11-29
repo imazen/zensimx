@@ -11,9 +11,8 @@ readme = "../README.crates.md"
 rust-version = "1.93.0"
 keywords = ["image", "quality", "ssim", "perceptual", "similarity"]
 categories = ["multimedia::images", "computer-vision"]
-# Ship source and the bakes embedded by `profile.rs`, including the Rev5
-# diff+frag-820 SDR default B, BHdr and the feature-gated named profiles.
-# Retired B artifacts remain for explicit historical regression/reproduction.
+# Ship source and the bakes embedded by `profile.rs`, including the adopted
+# `A` (`zensim-a`) and `B` (`zensim-b`) profiles and the feature-gated named profiles.
 # The rest of `weights/` (archive bakes, picker checkpoints, historical/
 # experimental bakes, other manifests) stays on disk for the workspace's
 # research tooling but is NOT shipped to crates.io — every experimental bake
@@ -27,28 +26,18 @@ categories = ["multimedia::images", "computer-vision"]
 # list moved with neither. `cargo package --list` showed the six missing files.
 include = [
     "src/**/*.rs",
-    # SERVED bakes — `include_bytes!`ed by `profile.rs` outside `cfg(test)`.
-    "weights/v47_strict_qat_native_byid_2026-09-06.bin",
-    "weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin",
-    "weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin",
-    "weights/bhdr_linear_shaped_cvvdpmix_byid_2026-09-06.bin",
+    # SERVED bakes — `include_bytes!`ed by `profile.rs`.
+    "weights/rev7_mix_h128_2026-11-03.bin",
+    "weights/zensim_b_d1_2026-11-28.bin",
     "weights/d_sdr_add156_id100_negrich_dial_byid_2026-09-06.bin",
     "weights/c_sdr_purity944_byid_2026-09-07.bin",
     "weights/c_sdr_purity944_2026-08-29.bin",
     "weights/c_hdr_l1t1944_byid_2026-09-07.bin",
     "weights/c_hdr_l1t1944_2026-08-29.bin",
-    # RETIRED pre-densify bytes: `include_bytes!`ed by the `cfg(test)` flip
-    # gate, and by the `ProfileParams::builder` doctest. `cargo test` on a
-    # packaged crate has to work, so they ship.
-    "weights/v47_strict_qat_native_2026-05-27.bin",
-    "weights/b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07.bin",
-    "weights/bhdr_linear_shaped_cvvdpmix_2026-07-12.bin",
+    # RETIRED pre-densify bytes: `include_bytes!`ed by the `cfg(test)` flip gate.
     "weights/d_sdr_add156_id100_negrich_dial_2026-09-05.bin",
-    # The raw pre-guard B ensemble, so downstream can byte-reproduce B via
-    # `scripts/reproduce_b.sh`. Not `include_bytes!`ed.
-    "weights/b_sdr_linear_cid80_anchored_2026-07-04.bin",
-    "weights/manifests/v47_strict_qat.toml",
-    "weights/manifests/b_sdr_diff_frag_820_rev5_2026-10-19.toml",
+    "weights/manifests/rev7_mix_h128_2026-11-03.toml",
+    "weights/manifests/zensim_b_d1_2026-11-28.toml",
 ]
 
 [package.metadata.docs.rs]
@@ -490,3 +479,11 @@ required-features = ["custom-profiles", "training", "feature-regime-v2", "thread
 [[example]]
 name = "rev8_pilot_extract"
 required-features = ["training", "feature-regime-v2", "rev8-proto"]
+
+[[example]]
+name = "f5_route_parity"
+required-features = ["training", "feature-regime-v2", "custom-profiles", "classification"]
+
+[[example]]
+name = "a_family_cost"
+required-features = ["custom-profiles", "training", "feature-regime-v2", "threads"]

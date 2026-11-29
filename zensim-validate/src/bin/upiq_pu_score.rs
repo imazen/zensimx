@@ -198,10 +198,9 @@ fn main() {
     // for the historical UPIQ comparison. (For the current default use
     // `ZensimProfile::codec_target()`; the historical linear V0_1 / V0_2
     // profiles live in `zensim_experimental`.)
-    #[allow(deprecated)]
     let profiles: [(&str, Zensim); 1] = match arg(&args, "--profile").as_deref() {
         None | Some("a") => [("zensim_a", Zensim::new(ZensimProfile::A))],
-        Some("bhdr") => [("zensim_bhdr", Zensim::new(ZensimProfile::BHdr))],
+        Some("b") => [("zensim_b", Zensim::new(ZensimProfile::B))],
         Some(other) => panic!("unsupported named HDR control: {other}"),
     };
 

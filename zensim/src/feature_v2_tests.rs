@@ -3530,23 +3530,23 @@ pub(crate) mod tests {
     /// resolve to `Full` (it reads the whole pool block, so nothing is safe
     /// to skip).
     #[test]
-    fn bake_plan_matches_score_pool_mode_on_shipped_b() {
+    fn bake_plan_matches_score_pool_mode_on_shipped_a() {
         use crate::profile::ZensimProfile;
-        let params = ZensimProfile::B.params();
+        let params = ZensimProfile::A.params();
         let bytes: Vec<&'static [u8]> = params.scoring_bake_bytes().collect();
-        assert_eq!(bytes.len(), 1, "B forwards exactly one bake");
-        let model = crate::mlp::Model::from_bytes(bytes[0]).expect("shipped B bake parses");
+        assert_eq!(bytes.len(), 1, "A forwards exactly one bake");
+        let model = crate::mlp::Model::from_bytes(bytes[0]).expect("shipped A bake parses");
         let cs = crate::feature_plan::Plan::for_bake(&model).unwrap().compute;
         assert_eq!(
             cs.v1_pools,
             V1PoolsMode::Off,
-            "diff+frag B reads no pooled v1 inputs"
+            "Rev7 A reads basic + v2 + globaff (no v1 pooled inputs)"
         );
-        assert!(cs.v2_blocks, "diff+frag B reads the v2 block");
+        assert!(cs.v2_blocks, "Rev7 A reads the v2 block");
 
         let config = crate::metric::config_from_params(params, false);
-        let want = crate::Zensim::new(ZensimProfile::B).score_pool_mode();
-        assert_eq!(config.revision(), FormulaRevision::Rev5);
+        let want = crate::Zensim::new(ZensimProfile::A).score_pool_mode();
+        assert_eq!(config.revision(), FormulaRevision::Rev7);
         assert_eq!(
             cs.v1_pools, want,
             "bake plan disagrees with the tested score_pool_mode path"

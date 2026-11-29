@@ -15,7 +15,7 @@
 //!
 //! Usage: byc_score_timing --bake PATH [--size N | --width W --height H | --image PNG]
 //!        [--iters 30] [--warmup 5] [--dump PATH] [--tier v4x|v4|v3|scalar] [--read-set]
-//! Or --profile A|B|BHdr for the named serving entry; --hdr-nits converts the pair
+//! Or --profile A|B|C|CHdr|D for the named serving entry; --hdr-nits converts the pair
 //! to sRGB-primary absolute nits (203 cd/m² white), and --hdr-fixture NAME uses
 //! the integration tests' native-color / CHdr PU fixture generators verbatim.
 #![allow(deprecated)]
@@ -225,7 +225,7 @@ fn main() {
     }
     assert!(
         bake.is_some() != profile.is_some(),
-        "choose --bake PATH or --profile A|B|BHdr"
+        "choose --bake PATH or --profile A|B"
     );
     assert!(iters > 0, "--iters must be positive");
     assert!(
@@ -273,8 +273,7 @@ fn main() {
         Zensim::new(match p {
             "A" => ZensimProfile::A,
             "B" => ZensimProfile::B,
-            "BHdr" => ZensimProfile::BHdr,
-            _ => panic!("unknown profile {p}: expected A|B|BHdr"),
+            _ => panic!("unknown profile {p}: expected A|B"),
         })
     });
     let mut compute = || {

@@ -1315,8 +1315,8 @@ const REV_SCOREPOW: Revision = Revision {
            `det_math`. Same shape, one repo further out and NOT fixable from \
            here: `zenpredict::feature_transform`'s `cbrt`/`powf`/`ln`/`ln_1p` \
            are on the PRODUCT path via `predict_transformed` and are LIVE in \
-           Profiles A, BHdr and C (B - the default - and D declare only \
-           `winsor_p99`, a clamp, and are clean).",
+           Profiles C and CHdr (A, B, and D declare only \
+           `winsor_p99` or none, and are clean).",
 };
 
 /// The registered eras that change a **score** rather than a feature slot.

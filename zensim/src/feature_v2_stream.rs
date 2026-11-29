@@ -1499,7 +1499,7 @@ pub(crate) fn hdr_source_to_xyb(
     }
 }
 
-fn hdr_source_row_to_nits(
+pub(crate) fn hdr_source_row_to_nits(
     src: &(impl ImageSource + ?Sized),
     y: usize,
     encoding: HdrEncoding,

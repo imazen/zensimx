@@ -248,11 +248,8 @@ fn spline_endpoints_negative_tail_and_upper_cap_use_the_runtime_contract() {
 #[test]
 fn shipped_bakes_match_explicit_forward_composition_on_full_feature_rows() {
     let bakes: &[&[u8]] = &[
-        include_bytes!("../../zensim/weights/v47_strict_qat_native_byid_2026-09-06.bin"),
-        include_bytes!(
-            "../../zensim/weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin"
-        ),
-        include_bytes!("../../zensim/weights/bhdr_linear_shaped_cvvdpmix_byid_2026-09-06.bin"),
+        include_bytes!("../../zensim/weights/c_sdr_purity944_byid_2026-09-07.bin"),
+        include_bytes!("../../zensim/weights/c_hdr_l1t1944_byid_2026-09-07.bin"),
         include_bytes!("../../zensim/weights/d_sdr_add156_id100_negrich_dial_byid_2026-09-06.bin"),
     ];
     for bytes in bakes {
@@ -267,7 +264,7 @@ fn shipped_bakes_match_explicit_forward_composition_on_full_feature_rows() {
         let mut scratch = vec![0.; m.caller_input_width()];
         let ids = zensim::declared_feature_ids(&m).unwrap();
         for i in 0..256 {
-            let mut row = vec![0.; 372];
+            let mut row = vec![0.; 944];
             for (j, id) in ids.iter().enumerate() {
                 let u = ((i * 47 + j * 13) % 101) as f64 / 25. - 2.;
                 row[*id as usize] =
@@ -649,10 +646,6 @@ fn spatial_pair(w: usize, h: usize) -> (Vec<[u8; 3]>, Vec<[u8; 3]>) {
 #[test]
 fn candidate_attribution_matches_served_features_scores_and_reuses_sessions() {
     let bakes: &[&[u8]] = &[
-        include_bytes!("../../zensim/weights/v47_strict_qat_native_byid_2026-09-06.bin"),
-        include_bytes!(
-            "../../zensim/weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin"
-        ),
         include_bytes!("../../zensim/weights/c_sdr_purity944_byid_2026-09-07.bin"),
         include_bytes!("../../zensim-experimental/weights/f_nonneg32_4004_byid_2026-09-08.bin"),
         include_bytes!("../../zensim/weights/d_sdr_add156_id100_negrich_dial_byid_2026-09-06.bin"),
@@ -685,10 +678,9 @@ fn candidate_attribution_matches_served_features_scores_and_reuses_sessions() {
                 &mut session,
                 8,
             );
-            // Owner-approved exact-derivative contract: these four frozen
-            // real-bake rows contain active singular root transforms at zero.
-            // Both map sizes and session reuse must refuse by the exact reason.
-            if matches!((i, w, h), (0, 96, 80) | (0, 31, 47) | (0, 1, 1) | (3, 1, 1)) {
+            // Owner-approved exact-derivative contract: this frozen real-bake
+            // row contains an active singular root transform at zero.
+            if matches!((i, w, h), (1, 1, 1)) {
                 singular_cases += 1;
                 fn assert_singular<T>(result: Result<T, zensim::ZensimError>) {
                     match result {
@@ -735,14 +727,12 @@ fn candidate_attribution_matches_served_features_scores_and_reuses_sessions() {
                         expected.raw_distance().to_bits()
                     );
                     assert!(!result.has_corruption_gate());
-                    if i >= 2 {
-                        assert!(
-                            result.unsupported_refinement_feature_ids().is_empty(),
-                            "bake {i}: {:?}",
-                            result.unsupported_refinement_feature_ids()
-                        );
-                    }
-                    if i == 2 || i == 4 {
+                    assert!(
+                        result.unsupported_refinement_feature_ids().is_empty(),
+                        "bake {i}: {:?}",
+                        result.unsupported_refinement_feature_ids()
+                    );
+                    if i == 0 || i == 2 {
                         assert!(
                             result.unsupported_feature_ids().is_empty(),
                             "bake {i}: {:?}",
@@ -755,7 +745,7 @@ fn candidate_attribution_matches_served_features_scores_and_reuses_sessions() {
                             .iter()
                             .all(|id| { !(156..228).contains(id) || (id - 156) % 6 < 3 })
                     );
-                    if i == 3 {
+                    if i == 1 {
                         let expected: Vec<usize> = (156..228)
                             .filter(|id| (id - 156) % 6 < 3 && result.sensitivities()[*id] != 0.0)
                             .collect();
@@ -813,7 +803,29 @@ fn candidate_attribution_matches_served_features_scores_and_reuses_sessions() {
             assert!(identity.sensitivities().iter().all(|x| *x == 0.));
         }
     }
-    assert_eq!((finite_cases, singular_cases), (16, 4));
+    assert_eq!((finite_cases, singular_cases), (11, 1));
+    // Also exercise adopted Rev7 Profile A through the same attribution surface.
+    let model_a = Model::from_bytes(include_bytes!(
+        "../../zensim/weights/rev7_mix_h128_2026-11-03.bin"
+    ))
+    .unwrap();
+    let (src, dst) = spatial_pair(96, 80);
+    let (rs, ds) = (RgbSlice::new(&src, 96, 80), RgbSlice::new(&dst, 96, 80));
+    let mut scorer_a = BakeScorer::new(&model_a).unwrap();
+    let expected_a = scorer_a.compute(&rs, &ds, None).unwrap();
+    let pre_a = scorer_a.precompute_reference(&rs).unwrap();
+    let att_a = scorer_a
+        .compute_with_ref_and_attribution(&rs, &pre_a, &ds, None, &mut session, 8)
+        .unwrap();
+    assert_eq!(
+        att_a.result().score().to_bits(),
+        expected_a.score().to_bits()
+    );
+    assert!(att_a.attribution().density().iter().all(|x| x.is_finite()));
+    let id_a = scorer_a
+        .compute_with_ref_and_attribution(&rs, &pre_a, &rs, None, &mut session, 8)
+        .unwrap();
+    assert_eq!(id_a.result().score(), 100.0);
 }
 
 #[test]

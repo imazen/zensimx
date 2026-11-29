@@ -1384,7 +1384,7 @@ fn multiscale_stats_over_pu_xyb(
 }
 
 /// Shared native SDR conversion before XYB. The caller validated the format.
-fn native_sdr_linear_row(
+pub(crate) fn native_sdr_linear_row(
     source: &(impl ImageSource + ?Sized),
     y: usize,
     absolute_y: usize,
@@ -3311,6 +3311,7 @@ pub struct ZensimScratch {
     /// `fold_ref_scratch_reuse_is_bit_identical` pins by comparing a reused
     /// scratch against a fresh one across a run of compares.
     pub(crate) v2: crate::feature_v2::V2Scratch,
+    pub(crate) b_scratch: crate::moments2::WarmBScratch,
 }
 
 impl ZensimScratch {
@@ -3358,6 +3359,7 @@ pub struct PrecomputedReference {
     pub(crate) ref_width: usize,
     /// Reference image height in pixels.
     pub(crate) ref_height: usize,
+    pub(crate) b_ref: Option<Box<crate::moments2::WarmRefMoments2>>,
 }
 
 impl PrecomputedReference {
@@ -3561,6 +3563,24 @@ impl PrecomputedReference {
             scales,
             ref_width: 0,
             ref_height: 0,
+            b_ref: None,
+        }
+    }
+
+    pub(crate) fn from_b_ref(
+        warm: crate::moments2::WarmRefMoments2,
+        width: usize,
+        height: usize,
+        revision: crate::feature_defs::FormulaRevision,
+    ) -> Self {
+        Self {
+            formula_revision: revision,
+            sampling: None,
+            sampling_geometry: None,
+            scales: Vec::new(),
+            ref_width: width,
+            ref_height: height,
+            b_ref: Some(Box::new(warm)),
         }
     }
 
@@ -8169,7 +8189,7 @@ mod tests {
                 dst[y * w + x] = [0, 0, 0];
             }
         }
-        let z = crate::Zensim::new(crate::ZensimProfile::codec_target()).with_parallel(false);
+        let z = crate::Zensim::new(crate::ZensimProfile::PreviewV0_2).with_parallel(false);
         let params = z.profile().params();
         let config = crate::metric::config_from_params(params, false);
         let pre = z.precompute_reference(&RgbSlice::new(&src, w, h)).unwrap();
@@ -8247,7 +8267,7 @@ mod tests {
                 refined[y * w + x] = src[y * w + x];
             }
         }
-        let z = crate::Zensim::new(crate::ZensimProfile::codec_target()).with_parallel(false);
+        let z = crate::Zensim::new(crate::ZensimProfile::PreviewV0_2).with_parallel(false);
         let params = z.profile().params();
         let config = crate::metric::config_from_params(params, false);
         let pre = z.precompute_reference(&RgbSlice::new(&src, w, h)).unwrap();
@@ -8748,7 +8768,7 @@ mod tests {
         }
         let (w, h) = LOCALITY_DIMS;
         let (src, dst) = locality_fixture(w, h);
-        let z = crate::Zensim::new(crate::ZensimProfile::codec_target()).with_parallel(false);
+        let z = crate::Zensim::new(crate::ZensimProfile::PreviewV0_2).with_parallel(false);
         let params = z.profile().params();
         let config = crate::metric::config_from_params(params, false);
         let pre = z.precompute_reference(&RgbSlice::new(&src, w, h)).unwrap();
@@ -8859,7 +8879,7 @@ mod tests {
                 .iter()
                 .find(|b| b["bounds"] == case["bounds"])
                 .unwrap();
-            let z = crate::Zensim::new(crate::ZensimProfile::codec_target());
+            let z = crate::Zensim::new(crate::ZensimProfile::PreviewV0_2);
             let pre = z.precompute_reference(&RgbSlice::new(&src, w, h)).unwrap();
             let params = z.profile().params();
             let config = crate::metric::config_from_params(params, false);

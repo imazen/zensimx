@@ -33,20 +33,12 @@ use zensim::research::{self, Request};
 use zensim::source::{AlphaMode, ImageSource, PixelFormat};
 use zensim::{BakeScorer, RgbSlice, Zensim, ZensimProfile};
 
-/// The shipped D bake (declares revision 1) — the review's direction-1 case.
+/// Shipped Rev1 bakes — the review's direction-1 cases.
 const D_BAKE: &[u8] =
     include_bytes!("../weights/d_sdr_add156_id100_negrich_dial_byid_2026-09-06.bin");
-const B_BAKE: &[u8] =
-    include_bytes!("../weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin");
 const C_BAKE: &[u8] = include_bytes!("../weights/c_sdr_purity944_byid_2026-09-07.bin");
-const BHDR_BAKE: &[u8] =
-    include_bytes!("../weights/bhdr_linear_shaped_cvvdpmix_byid_2026-09-06.bin");
-const BAKES: &[(&str, &[u8])] = &[
-    ("D", D_BAKE),
-    ("B", B_BAKE),
-    ("C", C_BAKE),
-    ("BHdr", BHDR_BAKE),
-];
+const CHDR_BAKE: &[u8] = include_bytes!("../weights/c_hdr_l1t1944_byid_2026-09-07.bin");
+const BAKES: &[(&str, &[u8])] = &[("D", D_BAKE), ("C", C_BAKE), ("CHdr", CHDR_BAKE)];
 
 /// What `ssim_form::refuse_rev4_mix` says — the D1 boundary every public
 /// entry still enforces. (`ssim_form::REV4_MIX` is `pub(crate)`; this is a
@@ -184,7 +176,6 @@ fn profiles() -> Vec<(&'static str, ZensimProfile)> {
         ("PreviewV0_1", ZensimProfile::PreviewV0_1),
         ("PreviewV0_2", ZensimProfile::PreviewV0_2),
         ("B", ZensimProfile::B),
-        ("BHdr", ZensimProfile::BHdr),
         ("C", ZensimProfile::C),
         ("CHdr", ZensimProfile::CHdr),
         ("D", ZensimProfile::D),
@@ -249,7 +240,7 @@ fn rev1_bake_scores_outside_rev4() {
     let (w, h) = (97, 63);
     let (src, dst) = pair(w, h);
     let (s, d) = (RgbSlice::new(&src, w, h), RgbSlice::new(&dst, w, h));
-    for (name, bytes) in BAKES.iter().filter(|(n, _)| *n != "BHdr") {
+    for (name, bytes) in BAKES.iter().filter(|(n, _)| *n != "CHdr") {
         let score = score_bake(bytes, &s, &d).unwrap_or_else(|e| panic!("bake {name}: {e}"));
         assert!(score.is_finite(), "bake {name}: score {score}");
     }
@@ -320,7 +311,7 @@ fn served_calls(w: usize, h: usize) -> Vec<(String, Result<String, String>)> {
     let mut out: Vec<(String, Result<String, String>)> = Vec::new();
     for (name, p) in profiles() {
         let z = Zensim::new(p);
-        let hdr_profile = matches!(name, "BHdr" | "CHdr");
+        let hdr_profile = matches!(name, "CHdr");
         if !hdr_profile {
             out.push((
                 format!("{name}.compute"),
@@ -335,11 +326,7 @@ fn served_calls(w: usize, h: usize) -> Vec<(String, Result<String, String>)> {
                     .map_err(e),
             ));
         }
-        // CHdr declares Rev1, so it has no place in this Rev4 served list. At
-        // its own revision it serves through the PU entries' planned fold
-        // (CHDR_PU, `tests/chdr_pu.rs`); here its HDR route is
-        // `compute_folded720_features_hdr` below.
-        if matches!(name, "A" | "B" | "BHdr") {
+        if matches!(name, "A" | "B" | "PreviewV0_2") {
             out.push((
                 format!("{name}.compute_pu_linear"),
                 z.compute_pu_linear(&rn, &dn, w, h, 3 * w, 3 * w)
@@ -389,7 +376,7 @@ fn served_calls(w: usize, h: usize) -> Vec<(String, Result<String, String>)> {
         .map(|r| r.features().len().to_string())
         .map_err(e),
     ));
-    for (name, bytes) in BAKES.iter().filter(|(n, _)| *n != "BHdr") {
+    for (name, bytes) in BAKES.iter().filter(|(n, _)| *n != "CHdr") {
         out.push((
             format!("BakeScorer({name}).compute"),
             score_bake(bytes, &s, &d).map(|v| format!("{v:.6}")),

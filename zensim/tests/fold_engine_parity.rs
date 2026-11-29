@@ -642,15 +642,54 @@ fn fused_compare_splits_into_fold_score_plus_standalone_map() {
 /// intention: if a future bake, repack or prune zeroed those columns, this
 /// test would keep passing (the skip would then be genuinely score-neutral),
 /// but a policy bug that fired on a live block fails it immediately.
-#[cfg(feature = "threads")]
+#[cfg(all(feature = "threads", feature = "custom-profiles"))]
 #[test]
 fn unread_feature_skipping_is_inert_on_a_profile_that_reads_the_block() {
+    fn bake_372() -> &'static [u8] {
+        static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        BYTES
+            .get_or_init(|| {
+                let ids: Vec<String> = (0..372).map(|i| i.to_string()).collect();
+                let recipe = serde_json::json!({
+                    "schema_hash": 1,
+                    "scaler_mean": vec![0.0; 372],
+                    "scaler_scale": vec![1.0; 372],
+                    "metadata": [
+                        {"key": "zentrain.feature_ids", "type": "utf8", "text": ids.join(" ")},
+                        {"key": "zentrain.formula_revision", "type": "utf8", "text": "1"}
+                    ],
+                    "layers": [{
+                        "in_dim": 372,
+                        "out_dim": 1,
+                        "activation": "identity",
+                        "dtype": "f32",
+                        "weights": vec![-0.1; 372],
+                        "biases": [100.0]
+                    }]
+                });
+                zenpredict_bake::bake_from_json_str(&recipe.to_string()).expect("bake 372")
+            })
+            .as_slice()
+    }
+    static PARAMS: std::sync::OnceLock<zensim::profile::ProfileParams> = std::sync::OnceLock::new();
+    let full_bake_profile = zensim::ZensimProfile::Custom {
+        name: "full-372-bake",
+        params: PARAMS.get_or_init(|| {
+            zensim::profile::ProfileParams::builder()
+                .mlp(bake_372)
+                .extended_features(true)
+                .compute_iw_features(true)
+                .skip_score_mapping(true)
+                .extrapolate_score(true)
+                .build()
+        }),
+    };
     assert_eq!(
-        Zensim::new(common::legacy_full_profile())
+        Zensim::new(full_bake_profile)
             .with_unread_feature_skipping(true)
             .score_pool_mode(),
         zensim::feature_v2::V1PoolsMode::Full,
-        "B reads f228..372 — the policy must refuse to skip it"
+        "bake reads f228..372 — the policy must refuse to skip it"
     );
     let cells = common::parity_cells::pool_sweep_cells();
     for &(w, h) in &cells {
@@ -662,10 +701,10 @@ fn unread_feature_skipping_is_inert_on_a_profile_that_reads_the_block() {
                 .expect("build rayon pool");
             pool.install(|| {
                 for engine in [ScoringEngine::Buffered, ScoringEngine::Fold] {
-                    let base = Zensim::new(common::legacy_full_profile())
+                    let base = Zensim::new(full_bake_profile)
                         .with_parallel(true)
                         .with_engine(engine);
-                    let skipping = Zensim::new(common::legacy_full_profile())
+                    let skipping = Zensim::new(full_bake_profile)
                         .with_parallel(true)
                         .with_engine(engine)
                         .with_unread_feature_skipping(true);

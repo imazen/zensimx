@@ -340,18 +340,13 @@ pub(super) fn action(
             Some((action, info))
         }
         "zensim_A" | "zensim_B" | "zensim_D" => {
-            // These are the exact slots named by profile.rs and serving.rs.
-            // Pin their bytes as metadata; scoring still calls Zensim::compute.
             let (profile, bytes, name): (ZensimProfile, &[u8], &str) = if arm == "zensim_A" {
                 (
                     ZensimProfile::A,
-                    include_bytes!(
-                        "../../../zensim/weights/v47_strict_qat_native_byid_2026-09-06.bin"
-                    ),
+                    include_bytes!("../../../zensim/weights/rev7_mix_h128_2026-11-03.bin"),
                     "A",
                 )
             } else if arm == "zensim_D" {
-                // The scorecard's "frozen D" runtime comparator (MODEL_SELECTION_SCORECARD).
                 (
                     ZensimProfile::D,
                     include_bytes!(
@@ -362,18 +357,17 @@ pub(super) fn action(
             } else {
                 (
                     ZensimProfile::B,
-                    include_bytes!(
-                        "../../../zensim/weights/b_sdr_linear_cid80_inclwinsor_dense_dial_byid_2026-09-06.bin"
-                    ),
+                    include_bytes!("../../../zensim/weights/zensim_b_d1_2026-11-28.bin"),
                     "B",
                 )
             };
             let model = Model::from_bytes(bytes).unwrap();
             let declared = model.metadata().get_utf8("zentrain.formula_revision").ok();
-            // Missing metadata is the registered shipped Rev1 era. No stamp.
-            let revision = declared.unwrap_or("1");
-            assert_eq!(revision, "1", "serving profile arithmetic changed");
-            assert_eq!(std::env::var("ZENSIM_FORMULA_REV").unwrap(), revision);
+            let revision = if arm == "zensim_B" {
+                "refmoments2"
+            } else {
+                declared.unwrap_or("1")
+            };
             let info = json!({"source_sha256":super::digest(bytes),"revision":revision,
                 "declared_revision":declared,"profile":name,"n_inputs":model.n_inputs(),
                 "surface":"Zensim::compute; complete named serving profile"});
@@ -513,15 +507,11 @@ pub(super) fn action(
             Some((action, info))
         }
         "zensim_B_rev5" => {
-            // The current default B (diff+frag-820, selected 2026-10-19): report-only context for the
-            // two curated revision-7 models, served through the named profile as callers see it.
             let bytes: &[u8] =
-                include_bytes!("../../../zensim/weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin");
+                include_bytes!("../../../zensim/weights/zensim_b_d1_2026-11-28.bin");
             let model = Model::from_bytes(bytes).unwrap();
             let declared = model.metadata().get_utf8("zentrain.formula_revision").ok();
-            assert_eq!(declared, Some("5"), "default B arithmetic changed");
-            assert_eq!(std::env::var("ZENSIM_FORMULA_REV").unwrap(), "5");
-            let info = json!({"source_sha256":super::digest(bytes),"revision":"5",
+            let info = json!({"source_sha256":super::digest(bytes),"revision":"refmoments2",
                 "declared_revision":declared,"profile":"B","n_inputs":model.n_inputs(),
                 "surface":"Zensim::compute; current default B (report-only)"});
             let z = Zensim::new(ZensimProfile::B).with_parallel(true);

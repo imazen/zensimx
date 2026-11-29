@@ -1,34 +1,45 @@
-//! Owner-approved B rotation: the named/default surface must serve the exact
-//! frozen bake, its declared extraction and its cached-reference path.
+//! Adopted A & B rotation: named/default surfaces serve their frozen bakes,
+//! declared extractions, and cached-reference paths bit-for-bit.
 use sha2::{Digest, Sha256};
 use zensim::{BakeScorer, RgbSlice, Zensim, ZensimProfile};
 
-const BAKE: &[u8] = include_bytes!("../weights/b_sdr_diff_frag_820_rev5_2026-10-19.bin");
+const BAKE_A: &[u8] = include_bytes!("../weights/rev7_mix_h128_2026-11-03.bin");
+const BAKE_B: &[u8] = include_bytes!("../weights/zensim_b_d1_2026-11-28.bin");
 
 #[test]
-fn default_b_is_the_frozen_diff_frag_artifact() {
+fn default_a_and_b_are_the_frozen_adopted_artifacts() {
     assert_eq!(
-        Sha256::digest(BAKE)
+        Sha256::digest(BAKE_A)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>(),
-        "89cb4861e2651ff8d4a98bb879feed83a0f9eb3f22b83e644e42eb2291d74b2e"
+        "d5e2a56db35c32620d9f9d9c19ba3bc78bd8fea2b8cd933cde8447428d85e62a"
+    );
+    assert_eq!(
+        Sha256::digest(BAKE_B)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        "f3af0b7bc11a8e10773a32ff8de553ea8495398f94ef4c50ca4b2acde8369af6"
     );
     assert_eq!(ZensimProfile::codec_target(), ZensimProfile::B);
-    assert_eq!(ZensimProfile::latest_preview(), ZensimProfile::B);
+    assert_eq!(ZensimProfile::latest(), ZensimProfile::A);
+    assert_eq!(ZensimProfile::latest_preview(), ZensimProfile::A);
+    assert_eq!(ZensimProfile::A.name(), "zensim-a");
     assert_eq!(ZensimProfile::B.name(), "zensim-b");
     assert!(ZensimProfile::B.jnd_map().is_none());
 }
 
 #[test]
-fn named_default_matches_bake_pixels_and_reference_cache() {
-    let model = zenpredict::Model::from_bytes(BAKE).expect("frozen bake parses");
-    assert_eq!(model.caller_input_width(), 820);
-    assert_eq!(zensim::declared_feature_ids(&model).unwrap().len(), 420);
-    let mut dynamic = BakeScorer::new(&model)
-        .expect("Rev5 bake serves without an environment pin")
+fn named_a_and_b_match_bake_pixels_and_reference_cache() {
+    let model_a = zenpredict::Model::from_bytes(BAKE_A).expect("frozen A bake parses");
+    assert_eq!(model_a.caller_input_width(), 984);
+    assert_eq!(zensim::declared_feature_ids(&model_a).unwrap().len(), 504);
+    let mut dynamic_a = BakeScorer::new(&model_a)
+        .expect("Rev7 A bake serves without an environment pin")
         .with_parallel(false);
-    let named = Zensim::new(ZensimProfile::codec_target()).with_parallel(false);
+    let named_a = Zensim::new(ZensimProfile::A).with_parallel(false);
+    let named_b = Zensim::new(ZensimProfile::B).with_parallel(false);
     for (w, h) in [(1usize, 1usize), (31, 17), (64, 64), (97, 63), (257, 129)] {
         let mut src = Vec::with_capacity(w * h);
         let mut dst = Vec::with_capacity(w * h);
@@ -42,23 +53,45 @@ fn named_default_matches_bake_pixels_and_reference_cache() {
         }
         let s = RgbSlice::new(&src, w, h);
         let d = RgbSlice::new(&dst, w, h);
-        let expected = dynamic.compute(&s, &d, None).expect("dynamic score");
-        let actual = named.compute(&s, &d).expect("named score");
+        let expected_a = dynamic_a.compute(&s, &d, None).expect("dynamic A score");
+        let actual_a = named_a.compute(&s, &d).expect("named A score");
         assert_eq!(
-            actual.score().to_bits(),
-            expected.score().to_bits(),
-            "{w}x{h}"
+            actual_a.score().to_bits(),
+            expected_a.score().to_bits(),
+            "A {w}x{h}"
         );
-        let reference = named.precompute_reference(&s).expect("reference cache");
-        let cached = named
-            .compute_with_ref(&reference, &d)
-            .expect("cached score");
+        let ref_a = named_a.precompute_reference(&s).expect("A reference cache");
+        let cached_a = named_a
+            .compute_with_ref(&ref_a, &d)
+            .expect("A cached score");
         assert_eq!(
-            cached.score().to_bits(),
-            actual.score().to_bits(),
-            "cached {w}x{h}"
+            cached_a.score().to_bits(),
+            actual_a.score().to_bits(),
+            "A cached {w}x{h}"
         );
-        assert_eq!(named.compute(&s, &s).expect("identity").score(), 100.0);
+        let actual_b = named_b.compute(&s, &d).expect("named B score");
+        let from_feats_b = zensim::score_features_with_profile(
+            ZensimProfile::B,
+            actual_b.features(),
+            w as u32,
+            h as u32,
+        )
+        .expect("B score_features_with_profile");
+        assert_eq!(
+            actual_b.score().to_bits(),
+            from_feats_b.to_bits(),
+            "B features->score {w}x{h}"
+        );
+        let ref_b = named_b.precompute_reference(&s).expect("B reference cache");
+        let cached_b = named_b
+            .compute_with_ref(&ref_b, &d)
+            .expect("B cached score");
+        assert_eq!(
+            cached_b.score().to_bits(),
+            actual_b.score().to_bits(),
+            "B cached {w}x{h}"
+        );
+        assert_eq!(named_b.compute(&s, &s).expect("identity").score(), 100.0);
     }
 }
 
@@ -241,7 +274,8 @@ fn b_preserves_map_and_strip_scores_and_checks_reference_conversion() {
     assert_eq!(scalar, mapped.score().to_bits());
     assert_eq!(mapped.diffmap().len(), 96 * 96);
     assert!(mapped.diffmap().iter().all(|v| v.is_finite()));
-    let error = b.compute_extended_features(&s, &d).unwrap_err();
+    let a = Zensim::new(ZensimProfile::A).with_parallel(false);
+    let error = a.compute_extended_features(&s, &d).unwrap_err();
     assert!(error.to_string().contains("basic + peaks + v2"), "{error}");
 }
 

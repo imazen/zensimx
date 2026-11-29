@@ -56,18 +56,14 @@ const CELLS: &[(usize, usize)] = &[(256, 256), (127, 93), (576, 96), (48, 40)];
 /// different `(gating feature, profile)` pairs. Keep the shape — an
 /// unconditional `vec![…]` then `#[cfg(feature = "…")]` blocks — or that scan
 /// stops seeing the roster (it asserts it found at least 8 pairs).
+#[cfg_attr(not(feature = "candidate-profiles"), allow(unused_mut))]
 fn profiles() -> Vec<(&'static str, ZensimProfile)> {
     let mut v: Vec<(&'static str, ZensimProfile)> = vec![
+        ("A", ZensimProfile::A),
         ("B", ZensimProfile::B),
-        ("BHdr", ZensimProfile::BHdr),
         ("PreviewV0_1", ZensimProfile::PreviewV0_1),
         ("PreviewV0_2", ZensimProfile::PreviewV0_2),
     ];
-    #[cfg(feature = "deprecated-profiles")]
-    {
-        #[allow(deprecated)]
-        v.push(("A", ZensimProfile::A));
-    }
     #[cfg(feature = "candidate-profiles")]
     {
         v.push(("C", ZensimProfile::C));

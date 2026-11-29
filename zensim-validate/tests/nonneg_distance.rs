@@ -330,7 +330,7 @@ fn nonneg_distance_refuses_the_alpha_head() {
 }
 
 #[test]
-#[should_panic(expected = "1-hidden-layer plain path only")]
+#[should_panic(expected = "--nonneg-distance requires one plain hidden layer")]
 fn nonneg_distance_refuses_depth_two() {
     refuse_with(MlpHyperparams {
         n_hidden_layers: 2,

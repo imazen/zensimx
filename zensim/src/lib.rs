@@ -167,17 +167,16 @@
 //! 100 = identical, higher = more similar. How a raw result becomes a
 //! score depends on the profile:
 //!
-//! - [`ZensimProfile::B`] (the canonical profile — what
-//!   [`ZensimProfile::codec_target`] and [`ZensimProfile::latest_preview`]
-//!   return): a deterministic LINEAR core over the 372 features + a monotone
-//!   PCHIP dial spline. Byte-reproducible (no training seed). SDR content;
-//!   HDR (absolute-nits) content routes to [`ZensimProfile::BHdr`]
-//!   automatically. Pathological inputs can score below 0 (the spline
-//!   extrapolates past its knots).
-//! - [`ZensimProfile::A`] (**deprecated** — the prior canonical profile,
-//!   the v47 MLP): MLP forward pass + monotone PCHIP dial spline, identity
-//!   at ≈ 97.7. Behind the default-on `deprecated-profiles` feature; disable
-//!   it to drop `A`. Superseded by `B`.
+//! - [`ZensimProfile::A`] (`zensim-a`, returned by [`ZensimProfile::latest`]
+//!   and [`ZensimProfile::latest_preview`]): certified-monotone H128 ZNPR v3
+//!   MLP over 492 revision-7 damage features + 492 fragility products + PCHIP
+//!   dial spline (`identity = 100.0`).
+//! - [`ZensimProfile::B`] (`zensim-b`, returned by
+//!   [`ZensimProfile::codec_target`]): ultra-fast `RefMoments2` streaming engine
+//!   (288 `fx2` features + certified-monotone ZNPR v3 MLP + PCHIP dial spline,
+//!   `identity = 100.0`, `1.484` blurs/px in warm reference-cached loops).
+//!   Both `A` and `B` score absolute-luminance / PQ / HLG HDR content via
+//!   [`Zensim::compute_hdr`] (203 cd/m² BT.2408 reference white).
 //! - [`ZensimProfile::PreviewV0_1`] / [`ZensimProfile::PreviewV0_2`]
 //!   (linear profiles): `100 - 18 × d^0.7` where `d` is the per-scale
 //!   weighted feature distance. Calibrated from 0–100 on 344k training
@@ -257,6 +256,7 @@ mod jnd;
 pub(crate) mod map_paint;
 pub mod mapping;
 mod metric;
+pub(crate) mod moments2;
 // MLP runtime is internal — V0_4+ dispatch is exposed only through
 // `ZensimProfile::PreviewV0_*` variants. Consumers wanting to bake or
 // load custom MLP weights should depend on the `zenpredict` crate
@@ -515,6 +515,7 @@ pub mod research;
 /// `Stopper` (any `impl Stop` works).
 pub use enough::{Stop, StopReason, Unstoppable};
 pub use error::ZensimError;
+pub use feature_v2::HdrEncoding;
 #[cfg(all(feature = "custom-profiles", feature = "feature-regime-v2"))]
 pub use metric::SteeringSession;
 pub use metric::{

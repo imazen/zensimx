@@ -30,7 +30,7 @@
 //! ```ignore
 //! use crate::mlp::{Model, Predictor};
 //!
-//! static MODEL_BYTES: &[u8] = include_bytes!("../../weights/v47_strict_qat_native_2026-05-27.bin");
+//! static MODEL_BYTES: &[u8] = include_bytes!("../../weights/rev7_mix_h128_2026-11-03.bin");
 //!
 //! let model = Model::from_bytes(MODEL_BYTES)?;
 //! let mut p = Predictor::new(model);

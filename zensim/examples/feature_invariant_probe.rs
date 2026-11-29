@@ -1203,14 +1203,9 @@ fn mode_profiles(out: &mut dyn Write) {
             .unwrap(),
         }
     };
+    probe("A", ZensimProfile::A, out);
     probe("B", ZensimProfile::B, out);
-    probe("BHdr", ZensimProfile::BHdr, out);
     probe("codec_target()", ZensimProfile::codec_target(), out);
-    #[cfg(feature = "deprecated-profiles")]
-    {
-        #[allow(deprecated)]
-        probe("A", ZensimProfile::A, out);
-    }
     probe("PreviewV0_1", ZensimProfile::PreviewV0_1, out);
     probe("PreviewV0_2", ZensimProfile::PreviewV0_2, out);
     #[cfg(feature = "candidate-profiles")]

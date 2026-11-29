@@ -133,20 +133,16 @@ fn linear_bounded_preserves_v0_2_ranking() {
     }
 }
 
-/// Axioms 1 + 2 for `ZensimProfile::A` — promoted into the gate 2026-05-27
-/// when A was rotated to the masked-monotone-by-construction
-/// `v47-strict-QAT-native` bake (this replaced the prior V39
-/// `v39_known_limit_violations` characterization test, which asserted A
-/// VIOLATED the axioms; V39 scored identity=0 and ranked heavier blur higher).
+/// Axioms 1 + 2 for `ZensimProfile::A` (`rev7_mix_h128_2026-11-03.bin`).
 ///
 /// Differences from the `LinearBounded` gate: (1) A's self-identity is the
-/// spline's top knot (~97.7), NOT exactly 100 — the axiom is that identity is
+/// spline's top knot (~99.1), NOT necessarily 100 — the axiom is that identity is
 /// the unique *maximum*, not a fixed constant; (2) A has an INTENTIONAL
 /// negative tail (a badly-corrupted pair scores well below 0 — the signal the
 /// codec-regression / diffmap use case relies on), so there is NO [0, _] floor
 /// — only the upper bound `≤ 100` and "no distortion exceeds identity".
 #[test]
-fn a_v47_is_bounded_above_and_self_identity_maximal() {
+fn a_is_bounded_above_and_self_identity_maximal() {
     let z = Zensim::new(ZensimProfile::A).with_parallel(false);
     for (name, src) in contents() {
         let s_id = score(&z, &src, &src);
@@ -179,7 +175,7 @@ fn a_v47_is_bounded_above_and_self_identity_maximal() {
 /// is non-increasing (degradation never raises the score). The score may go
 /// negative (intentional corruption tail); only the ordering is gated.
 #[test]
-fn a_v47_is_degradation_monotone() {
+fn a_is_degradation_monotone() {
     let z = Zensim::new(ZensimProfile::A).with_parallel(false);
     for (name, src) in contents() {
         let mut prev = score(&z, &src, &src); // identity (the maximum)

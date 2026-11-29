@@ -63,24 +63,14 @@ pub(crate) fn pair_lsb(w: usize, h: usize) -> (Vec<[u8; 3]>, Vec<[u8; 3]>) {
 /// gates (`feature_plan::servability_census`) enumerate the SAME roster rather
 /// than keeping second lists that could drift past a feature flag — the roster
 /// is `#[cfg]`-dependent, which is exactly the kind of list a copy gets wrong.
-#[cfg_attr(
-    not(any(feature = "deprecated-profiles", feature = "candidate-profiles")),
-    allow(unused_mut)
-)]
+#[cfg_attr(not(feature = "candidate-profiles"), allow(unused_mut))]
 pub(crate) fn shipped_profiles() -> Vec<(&'static str, ZensimProfile)> {
     let mut v: Vec<(&'static str, ZensimProfile)> = vec![
+        ("A", ZensimProfile::A),
         ("B", ZensimProfile::B),
-        ("BHdr", ZensimProfile::BHdr),
         ("PreviewV0_1", ZensimProfile::PreviewV0_1),
         ("PreviewV0_2", ZensimProfile::PreviewV0_2),
     ];
-    #[cfg(feature = "deprecated-profiles")]
-    {
-        // `A` is deprecated but SHIPPED, and the contract is about what
-        // ships. Censusing it is the point.
-        #[allow(deprecated)]
-        v.push(("A", ZensimProfile::A));
-    }
     #[cfg(feature = "candidate-profiles")]
     {
         v.push(("C", ZensimProfile::C));
@@ -91,31 +81,18 @@ pub(crate) fn shipped_profiles() -> Vec<(&'static str, ZensimProfile)> {
 }
 
 /// The number of (profile, bake) pairs [`shipped_profiles`] contributes a
-/// SCORING bake for, under the ACTIVE feature set — the floor the layout and
-/// plan censuses check against so a census that silently sees nothing still
-/// fails loud.
-///
-/// `PreviewV0_1` / `PreviewV0_2` are always in the roster but carry no MLP
-/// bake (`scoring_bake_bytes()` yields nothing for them), so the floor tracks
-/// the SAME `#[cfg]` gates as `shipped_profiles` itself — `A` (1 bake) behind
-/// `deprecated-profiles`, `C`+`CHdr`+`D` (3 bakes) behind
-/// `candidate-profiles`. A bare constant here is precisely the "second list
-/// that could drift past a feature flag" `shipped_profiles`'s own doc warns
-/// about: found 2026-09-06 when the CI permutation matrix's `--features
-/// feature-regime-v2` cell (neither extra feature on) hit a hardcoded `>= 5`
-/// that only B+BHdr (2 bakes) can ever satisfy without them.
+/// SCORING bake for, under the ACTIVE feature set.
 pub(crate) fn expected_min_bake_count() -> usize {
-    2 // B, BHdr — unconditional
-        + usize::from(cfg!(feature = "deprecated-profiles")) // A
+    2 // A, B — unconditional
         + 3 * usize::from(cfg!(feature = "candidate-profiles")) // C, CHdr, D
 }
 
 /// How many of [`expected_min_bake_count`]'s bakes are DENSE
 /// (`zentrain.feature_ids`-declared) under the active feature set.
-///
-/// Every scoring bake in the current roster declares its consumed IDs.
+/// `A`, `C`, `CHdr`, and `D` declare feature IDs; `B` carries 288 positional `RefMoments2` inputs.
 pub(crate) fn expected_min_dense_count() -> usize {
-    expected_min_bake_count()
+    1 // A — unconditional
+        + 3 * usize::from(cfg!(feature = "candidate-profiles")) // C, CHdr, D
 }
 
 #[cfg(test)]
@@ -321,9 +298,8 @@ mod tests {
         // default build at 2026-09-06 with the dense gather live. B was
         // remeasured on the owner-approved diff+frag-820 rotation (2026-10-19).
         let pins: &[(&str, f64, f64)] = &[
-            ("A", 38.570_207_155_687, 93.833_130_065_237),
-            ("B", 22.196_183_902_237_486, 97.800_779_621_166_41),
-            ("BHdr", 60.136_845_729_586, 95.561_810_768_036),
+            ("A", 62.102_512_821_369_785, 98.760_650_201_551_71),
+            ("B", 45.353_085_390_468_19, 98.719_027_061_568_45),
             ("PreviewV0_1", 40.823_327_058_061, 98.394_762_958_421),
             ("PreviewV0_2", 46.958_140_610_559, 98.185_741_680_479),
             // C saturates the single-LSB cell at exactly 100 — noted, not
@@ -439,7 +415,7 @@ mod tests {
         let example = pairs(&body_of(EXAMPLE, "fn profiles()"));
         let owner = pairs(&body_of(OWNER, "pub(crate) fn shipped_profiles()"));
         assert!(
-            example.len() >= 8,
+            example.len() >= 7,
             "the scan must SEE the roster, saw {example:?} — if `profiles()` was \
              reshaped, fix this scan rather than letting it pass"
         );

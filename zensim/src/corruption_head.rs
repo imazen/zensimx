@@ -1093,6 +1093,13 @@ impl CorruptionHead {
         &self,
         profile: crate::profile::ZensimProfile,
     ) -> Result<(), CorruptionHeadError> {
+        if profile == crate::profile::ZensimProfile::B {
+            return Err(CorruptionHeadError::NotServable {
+                profile: profile.name(),
+                detail: "corruption head requires another feature revision (RefMoments2)"
+                    .to_string(),
+            });
+        }
         let params = profile.params();
         let config = crate::metric::config_from_params(params, false);
         // A profile the active arithmetic revision refuses cannot serve any
@@ -2365,36 +2372,45 @@ mod wiring_tests {
         assert!(z.corruption_head().is_none());
     }
 
-    /// BHdr still emits the full legacy row; D retains the peaks block a
-    /// Rev1 head can read. Current B has a separate Rev5 contract below.
+    /// D retains the peaks block a Rev1 head can read; A (Rev7) and B
+    /// (RefMoments2) refuse legacy 372-wide Rev1 heads.
     #[test]
-    fn default_b_does_not_reuse_a_legacy_head_contract() {
-        let mut builder = Builder::single_stump(13, 0.5, -1.0, 1.0);
-        builder.caller_input_width = 372;
-        let head = CorruptionHead::from_bytes(&builder.build()).unwrap();
-        let error = crate::Zensim::new(ZensimProfile::B)
-            .with_corruption_head(head)
-            .unwrap_err();
-        assert!(
-            matches!(error, CorruptionHeadError::NotServable { detail, .. }
-            if detail.contains("another feature revision"))
-        );
+    fn default_a_and_b_do_not_reuse_a_legacy_head_contract() {
+        for profile in [ZensimProfile::A, ZensimProfile::B] {
+            let mut builder = Builder::single_stump(13, 0.5, -1.0, 1.0);
+            builder.caller_input_width = 372;
+            let head = CorruptionHead::from_bytes(&builder.build()).unwrap();
+            let error = crate::Zensim::new(profile)
+                .with_corruption_head(head)
+                .unwrap_err();
+            assert!(
+                matches!(error, CorruptionHeadError::NotServable { detail, .. }
+                if detail.contains("another feature revision"))
+            );
+        }
         let reference = fx::reference(W, H);
         let distorted = fx::honest_blur_quantize(&reference, W, H, true, 1);
-        let scored = score(
+        let scored_a = score(
+            &crate::Zensim::new(ZensimProfile::A),
+            &reference,
+            &distorted,
+        );
+        assert_eq!(scored_a.features().len(), 720);
+        assert!(scored_a.features()[156..372].iter().all(|v| *v == 0.0));
+        let scored_b = score(
             &crate::Zensim::new(ZensimProfile::B),
             &reference,
             &distorted,
         );
-        assert_eq!(scored.features().len(), 720);
-        assert!(scored.features()[156..372].iter().all(|v| *v == 0.0));
+        assert_eq!(scored_b.features().len(), 288);
     }
 
     #[test]
-    fn every_shipped_profile_emits_372_and_d_keeps_the_peaks_block() {
+    fn profile_d_emits_372_and_keeps_the_peaks_block() {
         let refimg = fx::reference(W, H);
         let honest = fx::honest_blur_quantize(&refimg, W, H, true, 1);
-        for p in [ZensimProfile::BHdr, ZensimProfile::D] {
+        #[allow(clippy::single_element_loop)]
+        for p in [ZensimProfile::D] {
             let z = crate::Zensim::new(p);
             let r = score(&z, &refimg, &honest);
             let f = r.features();

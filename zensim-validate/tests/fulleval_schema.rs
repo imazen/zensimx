@@ -29,7 +29,7 @@ use parquet::arrow::ArrowWriter;
 /// spline) — a real production artifact, 7.3 KB, in-repo.
 fn fixture_bake() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../zensim/weights/b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07.bin")
+        .join("../zensim/weights/d_sdr_add156_id100_negrich_dial_2026-09-05.bin")
 }
 
 /// Write a small deterministic 372-feature corpus parquet under the cid22
@@ -195,11 +195,11 @@ fn fulleval_marks_ensembles_in_the_model_block() {
         .expect("member_names is a list");
     assert_eq!(names.len(), 2);
     assert_eq!(
-        names[0], "b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07",
+        names[0], "d_sdr_add156_id100_negrich_dial_2026-09-05",
         "member_names carries file stems (the campaign's bake-stem convention)"
     );
     assert_eq!(
-        v["model"]["anchor"], "b_sdr_linear_cid80_inclwinsor_dense_dial_2026-07-07.bin",
+        v["model"]["anchor"], "d_sdr_add156_id100_negrich_dial_2026-09-05.bin",
         "anchor carries the provenance-anchor basename"
     );
     // The m3 nulls hold in ensemble mode too.
