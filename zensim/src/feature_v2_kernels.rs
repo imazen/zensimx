@@ -16,7 +16,7 @@ type V8<T> = GenericF32x8<T>;
 /// per-lane semantics (the same `max` operand order, `GT_OQ`/`LT_OQ`
 /// compares, mask select; v3's 16-lane type is two 8-lane halves), so a
 /// helper computes the same bits per lane at either width.
-trait Vf32:
+pub(crate) trait Vf32:
     Copy
     + core::ops::Add<Output = Self>
     + core::ops::Sub<Output = Self>
@@ -162,6 +162,12 @@ pub(crate) const fn steps_sixteen<T: archmage::SimdToken>() -> bool {
 /// Vectorized [`ssim_d_local`] — fused to one division via `(a*c)/(b*d)`.
 /// Identical algebra, f32 lanes. Bounded `[0, 2]`.
 #[inline(always)]
+pub(crate) fn max_num_zero_v<V: Vf32>(token: V::Tok, value: V) -> V {
+    let zero = V::zero_t(token);
+    V::blend(value.simd_gt(zero), value, zero)
+}
+
+#[inline(always)]
 fn ssim_d_local_v<V: Vf32>(
     token: V::Tok,
     mu1: V,
@@ -177,20 +183,19 @@ fn ssim_d_local_v<V: Vf32>(
 ) -> V {
     let two = V::splat_t(token, 2.0);
     let one = V::splat_t(token, 1.0);
-    let zero = V::zero_t(token);
     let a = two * mu1 * mu2 + c1;
     let b = mu1 * mu1 + mu2 * mu2 + c1;
     let d = ssq - mu1 * mu1 - mu2 * mu2 + c2;
     if direct {
         let mu_diff = mu1 - mu2;
-        let err_var = (s12 - mu_diff * mu_diff).max(zero);
+        let err_var = max_num_zero_v(token, s12 - mu_diff * mu_diff);
         let lum = if stable { mu_diff * mu_diff } else { b - a };
-        ((d * lum + a * err_var) / (b * d)).max(zero)
+        max_num_zero_v(token, (d * lum + a * err_var) / (b * d))
     } else {
         let cov = s12 - mu1 * mu2;
         let c = two * cov + c2;
         let local = (a * c) / (b * d);
-        (one - local).max(zero)
+        max_num_zero_v(token, one - local)
     }
 }
 
@@ -224,8 +229,7 @@ fn bounded_dissim_v<V: Vf32>(
 /// paired form). Bounded `[0, 1)`.
 #[inline(always)]
 fn bounded_excess_v<V: Vf32>(token: V::Tok, a: V, b: V, c: V) -> V {
-    let zero = V::zero_t(token);
-    (a - b).max(zero) / (a + b + c)
+    max_num_zero_v(token, a - b) / (a + b + c)
 }
 
 /// Vectorized [`bounded_excess_pair`] — `bounded_excess(a,b,c)` PAIRED with
@@ -240,9 +244,8 @@ fn bounded_excess_pair_v<V: Vf32>(
     b: V,
     c: V,
 ) -> (V, V) {
-    let zero = V::zero_t(token);
     let denom = a + b + c;
-    ((a - b).max(zero) / denom, (b - a).max(zero) / denom)
+    (max_num_zero_v(token, a - b) / denom, max_num_zero_v(token, b - a) / denom)
 }
 
 /// [`bounded_excess_pair_v`] for non-negative `a` and `b` (squares), with one
@@ -252,8 +255,8 @@ fn bounded_excess_pair_v<V: Vf32>(
 /// that `0 / (a + b + c)` gives for the positive denominator.
 #[inline(always)]
 fn bounded_excess_split_v<V: Vf32>(token: V::Tok, a: V, b: V, c: V) -> (V, V) {
-    let zero = V::zero_t(token);
     let q = (a - b).abs() / (a + b + c);
+    let zero = V::zero_t(token);
     (V::blend(a.simd_gt(b), q, zero), V::blend(b.simd_gt(a), q, zero))
 }
 
@@ -5345,7 +5348,7 @@ fn gradient_terms32_v<V: Vf32, const HPR: bool>(
 /// production interior already uses. `gmsbank_pixel_var`, the chroma
 /// pushes and `rev4_grad_pixel` stay scalar per element. `_scalar` and
 /// `_wasm128` keep the scalar canonical body.
-#[magetypes(define(f32x8, f32x16), v4x, v4, v3, -scalar)]
+#[magetypes(define(f32x8, f32x16), v4x, v4, v3, neon, -scalar)]
 #[allow(clippy::too_many_arguments)]
 fn gradient_block_kernel_canon64_vec<
     P: crate::featcanon::Pool64,
@@ -5911,33 +5914,6 @@ fn gradient_block_kernel_canon64_vec_scalar<P: crate::featcanon::Pool64, const H
 #[allow(clippy::too_many_arguments, dead_code)]
 fn gradient_block_kernel_canon64_vec_wasm128<P: crate::featcanon::Pool64, const HPR: bool, const R7: bool>(
     _token: archmage::Wasm128Token,
-    src_h: &[f32],
-    dst_h: &[f32],
-    activity: &[f32],
-    act_dst: &[f32],
-    mu1: &[f32],
-    mu2: &[f32],
-    width: usize,
-    height: usize,
-    bv_lo: f32,
-    bv_hi: f32,
-    r4: Option<Rev4Grad<'_>>,
-    mode: crate::featcanon::Mode,
-    bandvis: bool,
-    bv_dstact: bool,
-    gmsbank: bool,
-) -> GradientAccum {
-    gradient_block_kernel_canon::<P, HPR, R7>(
-        src_h, dst_h, activity, act_dst, mu1, mu2, width, height, bv_lo, bv_hi, r4, mode,
-        bandvis, bv_dstact, gmsbank,
-    )
-}
-
-/// NEON runs the scalar canonical body (2026-10-03): NEON vector `max`/`min` propagate NaN where the canon's `f32::max`/
-/// `f64::max` drop it (the REV4VEC CI aarch64 failure), so only the x86_64 fused tiers run a lane-parallel body.
-#[allow(clippy::too_many_arguments, dead_code)]
-fn gradient_block_kernel_canon64_vec_neon<P: crate::featcanon::Pool64, const HPR: bool, const R7: bool>(
-    _token: archmage::NeonToken,
     src_h: &[f32],
     dst_h: &[f32],
     activity: &[f32],
@@ -6537,7 +6513,7 @@ pub(crate) fn blockiness_row(
     if let (SumVar::L64(v), SumVar::L64(h)) = (&mut *sum_v, &mut *sum_h) {
         incant!(
             blockiness_row_l64(src, dst, row, width, horizontal, spread, v, h),
-            [v4x, v4, v3, scalar]
+            [v4x, v4, v3, neon, wasm128, scalar]
         );
         return;
     }
@@ -6572,7 +6548,7 @@ pub(crate) fn blockiness_row(
 /// time; with `spread` their eight terms go to the eight lanes at once
 /// (columns `8j … 8(j + 7)` with `j ≡ 1 (mod 8)` map to lanes 0–7), without
 /// it to lane 0 in column order.
-#[magetypes(define(f64x8), v4x, v4, v3, scalar)]
+#[magetypes(define(f64x8), v4x, v4, v3, neon, wasm128, scalar)]
 #[allow(clippy::too_many_arguments)]
 fn blockiness_row_l64(
     token: Token,

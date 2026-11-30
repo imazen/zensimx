@@ -1646,7 +1646,7 @@ fn dense_band_add<P: crate::featcanon::Pool>(band: &mut [f64; 35], pools: &[P; 2
     }
 }
 
-#[magetypes(define(f32x8, f32x16, f64x8), v4x, v4, v3, -scalar)]
+#[magetypes(define(f32x8, f32x16, f64x8), v4x, v4, v3, neon, -scalar)]
 #[allow(clippy::too_many_arguments)]
 fn dense_block_kernel_canon64_vec<P: crate::featcanon::Pool64, const R7: bool>(
     token: Token,
@@ -2228,40 +2228,6 @@ fn dense_block_kernel_canon64_vec_scalar<P: crate::featcanon::Pool64, const R7: 
 #[allow(clippy::too_many_arguments, dead_code)]
 fn dense_block_kernel_canon64_vec_wasm128<P: crate::featcanon::Pool64, const R7: bool>(
     _token: archmage::Wasm128Token,
-    src: &[f32],
-    dst: &[f32],
-    mu1: &[f32],
-    mu2: &[f32],
-    ssq: &[f32],
-    s12: &[f32],
-    activity: &[f32],
-    width: usize,
-    height: usize,
-    transducer_bank: bool,
-    r4: Option<Rev4Dense<'_>>,
-    revision: FormulaRevision,
-) -> DenseAccum {
-    dense_block_kernel_canon::<P>(
-        src,
-        dst,
-        mu1,
-        mu2,
-        ssq,
-        s12,
-        activity,
-        width,
-        height,
-        transducer_bank,
-        r4,
-        revision,
-    )
-}
-
-/// NEON runs the scalar canonical body (2026-10-03): NEON vector `max`/`min` propagate NaN where the canon's `f32::max`/
-/// `f64::max` drop it (the REV4VEC CI aarch64 failure), so only the x86_64 fused tiers run a lane-parallel body.
-#[allow(clippy::too_many_arguments, dead_code)]
-fn dense_block_kernel_canon64_vec_neon<P: crate::featcanon::Pool64, const R7: bool>(
-    _token: archmage::NeonToken,
     src: &[f32],
     dst: &[f32],
     mu1: &[f32],

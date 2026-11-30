@@ -5094,7 +5094,7 @@ impl VWin {
 /// body expands at each call site instead. `f64x8` resolves to each
 /// `#[magetypes]` caller's per-tier alias. The `chunks_exact` iterators keep
 /// every load/store bounds-check-free without unsafe.
-#[cfg(target_arch = "x86_64")] // only the x86_64 canon64 bodies invoke it
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 macro_rules! vwin_slide64x8 {
     ($win:expr, $token:expr, $y:expr, $p:expr) => {{
         match &mut $win {
@@ -5791,7 +5791,7 @@ fn fused_vblur_ssim_local<P: crate::featcanon::Pool>(
 /// falls back to the scalar body, which honours the other variants).
 /// `_scalar`/`_wasm128` keep the scalar canonical body: their `mul_add` is
 /// unfused either way, so the scalar body is already their exact form.
-#[magetypes(define(f32x8, f32x16, f64x8), v4x, v4, v3, -scalar)]
+#[magetypes(define(f32x8, f32x16, f64x8), v4x, v4, v3, neon, -scalar)]
 #[allow(clippy::too_many_arguments)]
 fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
     token: Token,
@@ -6029,12 +6029,14 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                     let sv = $vt::load_t(token, srow[x0..x0 + $w].try_into().unwrap());
                     let dv = $vt::load_t(token, drow[x0..x0 + $w].try_into().unwrap());
 
-                    let sd = if direct {
-                        $splats.direct(m1v, m2v, ssqv, s12v)
-                    } else {
-                        $splats.dissim(m1v, m2v, ssqv, s12v)
-                    }
-                    .max(zero);
+                    let sd = crate::feature_v2::max_num_zero_v(
+                        token,
+                        if direct {
+                            $splats.direct(m1v, m2v, ssqv, s12v)
+                        } else {
+                            $splats.dissim(m1v, m2v, ssqv, s12v)
+                        },
+                    );
                     let sd2 = sd * sd;
                     let sd4 = sd2 * sd2;
                     $add!(row, row32, ssim_d, x0, sd);
@@ -6066,8 +6068,8 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                     } else {
                         (one + diff2) / (one + diff1) - one
                     };
-                    let artifact = ed.max(zero);
-                    let detail_lost = (-ed).max(zero);
+                    let artifact = crate::feature_v2::max_num_zero_v(token, ed);
+                    let detail_lost = crate::feature_v2::max_num_zero_v(token, -ed);
                     let a2 = artifact * artifact;
                     let dl2 = detail_lost * detail_lost;
                     let a4 = a2 * a2;
@@ -6117,14 +6119,14 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                         $add!(row, row32, act_sum, x0, actv);
                         if ext.mask {
                             let w = one / km.mul_add_relaxed(actv, one);
-                            let da = (sd * w).max(zero);
+                            let da = crate::feature_v2::max_num_zero_v(token, sd * w);
                             let d2a = da * da;
                             $add!(row, row32, masked_ssim_d, x0, da);
                             $add!(row, row32, masked_ssim_d2, x0, d2a);
                             $add!(row, row32, masked_ssim_d4, x0, d2a * d2a);
                             let e = ed * w;
-                            let ep = e.max(zero);
-                            let en = (-e).max(zero);
+                            let ep = crate::feature_v2::max_num_zero_v(token, e);
+                            let en = crate::feature_v2::max_num_zero_v(token, -e);
                             let a2m = ep * ep;
                             let dl2m = en * en;
                             $add!(row, row32, masked_art4, x0, a2m * a2m);
@@ -6133,14 +6135,14 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                         }
                         if ext.iw {
                             let w = kiw.mul_add_relaxed(actv, one);
-                            let db = (sd * w).max(zero);
+                            let db = crate::feature_v2::max_num_zero_v(token, sd * w);
                             let d2b = db * db;
                             $add!(row, row32, iw_ssim_d, x0, db);
                             $add!(row, row32, iw_ssim_d2, x0, d2b);
                             $add!(row, row32, iw_ssim_d4, x0, d2b * d2b);
                             let e = ed * w;
-                            let ep = e.max(zero);
-                            let en = (-e).max(zero);
+                            let ep = crate::feature_v2::max_num_zero_v(token, e);
+                            let en = crate::feature_v2::max_num_zero_v(token, -e);
                             let a2i = ep * ep;
                             let dl2i = en * en;
                             $add!(row, row32, iw_art4, x0, a2i * a2i);
@@ -6161,11 +6163,11 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                     }
                     // Free bounded error + luminance bins.
                     if free.bounded_err {
-                        let sqm = (pd * pd).max(zero);
+                        let sqm = crate::feature_v2::max_num_zero_v(token, pd * pd);
                         let be_i = sqm / (sqm + c_mse);
                         $add64!(band, be_m, x0, be_i);
                         if free.lum_bins {
-                            let ry = sv.max(zero);
+                            let ry = crate::feature_v2::max_num_zero_v(token, sv);
                             let t = ry / (ry + c_lumt);
                             let omt = one - t;
                             let wd = omt * omt;
@@ -6290,7 +6292,10 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                         let s12v = f32x16::load_t(token, s12p[at..at + 16].try_into().unwrap());
                         let sv = f32x16::load_t(token, srow[x0..x0 + 16].try_into().unwrap());
                         let dv = f32x16::load_t(token, drow[x0..x0 + 16].try_into().unwrap());
-                        let sd = splats16.direct(m1v, m2v, ssqv, s12v).max(zero);
+                        let sd = crate::feature_v2::max_num_zero_v(
+                            token,
+                            splats16.direct(m1v, m2v, ssqv, s12v),
+                        );
                         let sd2 = sd * sd;
                         let sd4 = sd2 * sd2;
                         p[0] = p[0] + sd;
@@ -6303,8 +6308,8 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                         } else {
                             (one + diff2) / (one + diff1) - one
                         };
-                        let artifact = ed.max(zero);
-                        let detail_lost = (-ed).max(zero);
+                        let artifact = crate::feature_v2::max_num_zero_v(token, ed);
+                        let detail_lost = crate::feature_v2::max_num_zero_v(token, -ed);
                         let a2 = artifact * artifact;
                         let dl2 = detail_lost * detail_lost;
                         p[3] = p[3] + artifact;
@@ -6365,7 +6370,10 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                             (f32x8::load_t(token, lanes) + $v).store(lanes);
                         }};
                     }
-                    let sd = splats.direct(m1v, m2v, ssqv, s12v).max(zero);
+                    let sd = crate::feature_v2::max_num_zero_v(
+                        token,
+                        splats.direct(m1v, m2v, ssqv, s12v),
+                    );
                     let sd2 = sd * sd;
                     let sd4 = sd2 * sd2;
                     add8!(ssim_d, sd);
@@ -6378,8 +6386,8 @@ fn fused_vblur_ssim_canon64_vec<P: crate::featcanon::Pool64>(
                     } else {
                         (one + diff2) / (one + diff1) - one
                     };
-                    let artifact = ed.max(zero);
-                    let detail_lost = (-ed).max(zero);
+                    let artifact = crate::feature_v2::max_num_zero_v(token, ed);
+                    let detail_lost = crate::feature_v2::max_num_zero_v(token, -ed);
                     let a2 = artifact * artifact;
                     let dl2 = detail_lost * detail_lost;
                     add8!(edge_art, artifact);
@@ -6582,92 +6590,6 @@ fn fused_vblur_ssim_canon64_vec_scalar<P: crate::featcanon::Pool64>(
 #[allow(clippy::too_many_arguments, dead_code)]
 fn fused_vblur_ssim_canon64_vec_wasm128<P: crate::featcanon::Pool64>(
     _token: archmage::Wasm128Token,
-    h_mu1: &[f32],
-    h_mu2: &[f32],
-    h_sigma_sq: &[f32],
-    h_sigma12: &[f32],
-    src: &[f32],
-    dst: &[f32],
-    width: usize,
-    height: usize,
-    inner_start: usize,
-    inner_h: usize,
-    radius: usize,
-    mu1_out: &mut [f32],
-    mu2_out: &mut [f32],
-    store_mu: bool,
-    sd_out: &mut [f32],
-    store_sd: bool,
-    ssq_out: &mut [f32],
-    s12_out: &mut [f32],
-    store_sigma: bool,
-    free: FreeExtrasWork,
-    direct: bool,
-    ext: ExtPoolsWork,
-    h_act: &[f32],
-    mode: crate::featcanon::Mode,
-) -> StripChannelAccum {
-    if P::LANES == 16 {
-        return fused_vblur_ssim_local::<P>(
-            h_mu1,
-            h_mu2,
-            h_sigma_sq,
-            h_sigma12,
-            src,
-            dst,
-            width,
-            height,
-            inner_start,
-            inner_h,
-            radius,
-            mu1_out,
-            mu2_out,
-            store_mu,
-            sd_out,
-            store_sd,
-            ssq_out,
-            s12_out,
-            store_sigma,
-            free,
-            direct,
-            ext,
-            h_act,
-            mode,
-        );
-    }
-    fused_vblur_ssim_canon::<P>(
-        h_mu1,
-        h_mu2,
-        h_sigma_sq,
-        h_sigma12,
-        src,
-        dst,
-        width,
-        height,
-        inner_start,
-        inner_h,
-        radius,
-        mu1_out,
-        mu2_out,
-        store_mu,
-        sd_out,
-        store_sd,
-        ssq_out,
-        s12_out,
-        store_sigma,
-        free,
-        direct,
-        ext,
-        h_act,
-        mode,
-    )
-}
-
-/// NEON runs the scalar canonical body (2026-10-03): NEON vector `max`/`min` propagate NaN where the canon's `f32::max`/
-/// `f64::max` drop it (the REV4VEC CI aarch64 failure), so only the x86_64 fused tiers run a lane-parallel body.
-#[allow(clippy::too_many_arguments, dead_code)]
-fn fused_vblur_ssim_canon64_vec_neon<P: crate::featcanon::Pool64>(
-    _token: archmage::NeonToken,
     h_mu1: &[f32],
     h_mu2: &[f32],
     h_sigma_sq: &[f32],

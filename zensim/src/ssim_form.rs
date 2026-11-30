@@ -859,6 +859,34 @@ pub(crate) fn precision_reference(
 /// FROM.
 pub(crate) const C2: f32 = 0.0009;
 
+/// `x.max(+0)` / `x.min(1)` with canonical NaN-drop semantics on every
+/// backend: an ordered compare plus `blend`, so a NaN lane yields the
+/// constant exactly like `f32::max`/`min` — where NEON `vmaxq`/`vminq` would
+/// propagate it (the REV4VEC aarch64 failure; imazen/archmage#145).
+/// Bit-identical on finite lanes and to the prior x86 lowering (`maxps`/
+/// `minps` already returned the second operand for NaN), so x86 output is
+/// unchanged.
+#[inline(always)]
+fn max_num_zero_x16<T: F32x16Backend + Copy>(x: f32x16<T>, zero: f32x16<T>) -> f32x16<T> {
+    f32x16::blend(x.simd_gt(zero), x, zero)
+}
+
+#[inline(always)]
+fn max_num_zero_x8<T: F32x8Backend + Copy>(
+    x: GenericF32x8<T>,
+    zero: GenericF32x8<T>,
+) -> GenericF32x8<T> {
+    GenericF32x8::blend(x.simd_gt(zero), x, zero)
+}
+
+#[inline(always)]
+fn min_num_one_x8<T: F32x8Backend + Copy>(
+    x: GenericF32x8<T>,
+    one: GenericF32x8<T>,
+) -> GenericF32x8<T> {
+    GenericF32x8::blend(x.simd_lt(one), x, one)
+}
+
 /// SSIM luminance stabiliser — **derived, not chosen**, and used only by the
 /// bounded forms.
 ///
@@ -1393,7 +1421,7 @@ impl<T: F32x16Backend + Copy> SsimSplats16<T> {
             SsimLumaForm::Clamp => {
                 let mu_diff = m1 - m2;
                 (
-                    mu_diff.mul_add_relaxed(-mu_diff, self.one).max(self.zero),
+                    max_num_zero_x16(mu_diff.mul_add_relaxed(-mu_diff, self.one), self.zero),
                     self.one,
                 )
             }
@@ -1420,13 +1448,16 @@ impl<T: F32x16Backend + Copy> SsimSplats16<T> {
     ) -> f32x16<T> {
         let mu_diff = m1 - m2;
         let mean_error2 = mu_diff * mu_diff;
-        let variance_sum = (-m2)
-            .mul_add_relaxed(m2, (-m1).mul_add_relaxed(m1, ssq))
-            .max(self.zero);
-        let error_variance = (err - mean_error2).max(self.zero);
+        let variance_sum = max_num_zero_x16(
+            (-m2).mul_add_relaxed(m2, (-m1).mul_add_relaxed(m1, ssq)),
+            self.zero,
+        );
+        let error_variance = max_num_zero_x16(err - mean_error2, self.zero);
         let luma_loss = match self.form {
             SsimLumaForm::Ssim2Legacy => mean_error2,
-            SsimLumaForm::Clamp => mean_error2.min(self.one),
+            SsimLumaForm::Clamp => {
+                f32x16::blend(mean_error2.simd_lt(self.one), mean_error2, self.one)
+            }
             SsimLumaForm::Lorentz => mean_error2 / (mean_error2 + self.one),
             SsimLumaForm::SsimLumaC1 => {
                 mean_error2 / m1.mul_add_relaxed(m1, m2.mul_add_relaxed(m2, self.c1))
@@ -1489,7 +1520,7 @@ impl<T: F32x8Backend + Copy> SsimSplats8<T> {
             SsimLumaForm::Clamp => {
                 let mu_diff = m1 - m2;
                 (
-                    mu_diff.mul_add_relaxed(-mu_diff, self.one).max(self.zero),
+                    max_num_zero_x8(mu_diff.mul_add_relaxed(-mu_diff, self.one), self.zero),
                     self.one,
                 )
             }
@@ -1508,13 +1539,14 @@ impl<T: F32x8Backend + Copy> SsimSplats8<T> {
     ) -> GenericF32x8<T> {
         let mu_diff = m1 - m2;
         let mean_error2 = mu_diff * mu_diff;
-        let variance_sum = (-m2)
-            .mul_add_relaxed(m2, (-m1).mul_add_relaxed(m1, ssq))
-            .max(self.zero);
-        let error_variance = (err - mean_error2).max(self.zero);
+        let variance_sum = max_num_zero_x8(
+            (-m2).mul_add_relaxed(m2, (-m1).mul_add_relaxed(m1, ssq)),
+            self.zero,
+        );
+        let error_variance = max_num_zero_x8(err - mean_error2, self.zero);
         let luma_loss = match self.form {
             SsimLumaForm::Ssim2Legacy => mean_error2,
-            SsimLumaForm::Clamp => mean_error2.min(self.one),
+            SsimLumaForm::Clamp => min_num_one_x8(mean_error2, self.one),
             SsimLumaForm::Lorentz => mean_error2 / (mean_error2 + self.one),
             SsimLumaForm::SsimLumaC1 => {
                 mean_error2 / m1.mul_add_relaxed(m1, m2.mul_add_relaxed(m2, self.c1))

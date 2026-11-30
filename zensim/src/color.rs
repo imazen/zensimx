@@ -732,7 +732,7 @@ impl<T: F32x16Convert> CanonChunk<T> {
 /// variant whose `mul_add` is unfused — not canonical. v4x is
 /// [`srgb_xyb_canon_vec_v4x`]: the same arithmetic with the table held in
 /// registers.
-#[magetypes(define(f32x16), v4, v3, -scalar)]
+#[magetypes(define(f32x16), v4, v3, neon, -scalar)]
 fn srgb_xyb_canon_vec(
     token: Token,
     pixels: &[[u8; 3]],
@@ -1030,23 +1030,9 @@ fn srgb_xyb_canon_vec_wasm128(
     srgb_xyb_canon_body(pixels, x_out, y_out, b_out, cbrt7);
 }
 
-/// NEON runs the scalar canonical body (2026-10-03): its vector `max`/`min` propagate NaN, while the canon clamps with
-/// `f32::max`/`min`, which drop it, so a lane-parallel NEON chunk differed from the scalar canon on NaN inputs (CI aarch64).
-#[cfg(target_arch = "aarch64")]
-fn srgb_xyb_canon_vec_neon(
-    _token: archmage::NeonToken,
-    pixels: &[[u8; 3]],
-    x_out: &mut [f32],
-    y_out: &mut [f32],
-    b_out: &mut [f32],
-    cbrt7: bool,
-) {
-    srgb_xyb_canon_body(pixels, x_out, y_out, b_out, cbrt7);
-}
-
 /// [`linear_xyb_canon`] lane-parallel — as [`srgb_xyb_canon_vec`], with
 /// [`CanonChunk::linear_lanes`] for the input side.
-#[magetypes(define(f32x16), v4x, v4, v3, -scalar)]
+#[magetypes(define(f32x16), v4x, v4, v3, neon, -scalar)]
 fn linear_xyb_canon_vec<const CLAMP: bool>(
     token: Token,
     pixels: &[[f32; 3]],
@@ -1092,20 +1078,6 @@ fn linear_xyb_canon_vec_scalar<const CLAMP: bool>(
 #[cfg(target_arch = "wasm32")]
 fn linear_xyb_canon_vec_wasm128<const CLAMP: bool>(
     _token: archmage::Wasm128Token,
-    pixels: &[[f32; 3]],
-    x_out: &mut [f32],
-    y_out: &mut [f32],
-    b_out: &mut [f32],
-    cbrt7: bool,
-) {
-    linear_xyb_canon_body::<CLAMP>(pixels, x_out, y_out, b_out, cbrt7);
-}
-
-/// NEON runs the scalar canonical body (2026-10-03): its vector `max`/`min` propagate NaN, while the canon clamps with
-/// `f32::max`/`min`, which drop it, so a lane-parallel NEON chunk differed from the scalar canon on NaN inputs (CI aarch64).
-#[cfg(target_arch = "aarch64")]
-fn linear_xyb_canon_vec_neon<const CLAMP: bool>(
-    _token: archmage::NeonToken,
     pixels: &[[f32; 3]],
     x_out: &mut [f32],
     y_out: &mut [f32],
