@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn p3_primaries_mapped() {
-        let desc = ZpPixelFormat::RGBA8_SRGB.with_primaries(ZpPrimaries::DisplayP3);
+        let desc = ZpPixelFormat::RGBA8_DISPLAY_P3;
         let (_, _, primaries) = map_descriptor(&desc).unwrap();
         assert_eq!(primaries, ColorPrimaries::DisplayP3);
     }

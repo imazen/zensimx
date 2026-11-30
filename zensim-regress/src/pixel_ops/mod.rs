@@ -508,18 +508,18 @@ impl From<io::Error> for PngError {
 /// for typical assets). 16-bit and float formats are not supported.
 fn pixel_buffer_to_rgba8(pixels: &PixelBuf, w: u32, h: u32) -> Result<Vec<u8>, PngError> {
     use zenpixels::SampleType;
-    let layout = pixels.format().layout;
-    if layout.sample != SampleType::U8 {
+    let layout = pixels.format().layout();
+    if layout.sample() != SampleType::U8 {
         return Err(PngError::Decode(format!(
             "unsupported channel type {:?}; only U8 supported",
-            layout.sample
+            layout.sample()
         )));
     }
     let n = (w as usize) * (h as usize);
     let slice = pixels.as_view();
     let mut out = Vec::with_capacity(n * 4);
     let channels = layout.channels();
-    let has_alpha = layout.order.has_alpha_slot();
+    let has_alpha = layout.order().has_alpha_slot();
     for y in 0..h {
         let row = slice.row(y);
         match (channels, has_alpha) {
@@ -603,18 +603,18 @@ impl GrayBitmap {
 
 fn pixel_buffer_to_gray8(pixels: &PixelBuf) -> Result<Vec<u8>, PngError> {
     use zenpixels::SampleType;
-    let layout = pixels.format().layout;
-    if layout.sample != SampleType::U8 {
+    let layout = pixels.format().layout();
+    if layout.sample() != SampleType::U8 {
         return Err(PngError::Decode(format!(
             "expected U8 channels, got {:?}",
-            layout.sample
+            layout.sample()
         )));
     }
     let slice = pixels.as_view();
     let w = slice.width() as usize;
     let h = slice.height() as usize;
     let channels = layout.channels();
-    let has_alpha = layout.order.has_alpha_slot();
+    let has_alpha = layout.order().has_alpha_slot();
     let mut out = Vec::with_capacity(w * h);
     for y in 0..h as u32 {
         let row = slice.row(y);
@@ -681,7 +681,10 @@ pub(crate) fn resize_byte_linear(src: &Bitmap, w: u32, h: u32, filter: ResampleF
     if (src.width, src.height) == (w, h) {
         return src.clone();
     }
-    let desc = zenresize::PixelFormat::RGBA8_SRGB.with_transfer(zenresize::Transfer::Linear);
+    let desc = zenresize::PixelFormat::new_const(
+        zenresize::PixelFormat::RGBA8_SRGB.layout(),
+        zenresize::ColorSpace::LINEAR_SRGB_ALPHA,
+    );
     let config = zenresize::ResizeConfig::builder(src.width, src.height, w, h)
         .filter(filter.to_zenresize())
         .input(desc)
