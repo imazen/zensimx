@@ -3596,7 +3596,7 @@ impl PrecomputedReference {
 
     /// Build a precomputed reference from planar linear RGB f32 data.
     ///
-    /// `planes` are `[R, G, B]`, each with `stride * height` elements (or more).
+    /// `planes` are `[R, G, B]` with `width` visible samples per row.
     /// `stride` is the number of f32 elements per row (may be larger than `width`
     /// for padded buffers). Converts to positive XYB internally.
     #[allow(clippy::too_many_arguments)]

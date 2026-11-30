@@ -29,8 +29,8 @@ use magetypes::simd::{
 };
 
 use super::{
-    C_FRAG, DEFAULT_HAAR_LUMA_MASK_K, MAX_LANES, MOMENTS_ULTRA, PANEL, PANEL_RAW, PixelStencil,
-    RADIUS, RowTotals, TAPS, UltraMoments,
+    C_FRAG, DEFAULT_HAAR_LUMA_MASK_K, HaarMapWeights, MAX_LANES, MOMENTS_ULTRA, MapRowWeights,
+    MomentMapWeights, PANEL, PANEL_RAW, PixelStencil, RADIUS, RowTotals, TAPS, UltraMoments,
 };
 
 const K_M00: f32 = 0.30;
@@ -1005,7 +1005,7 @@ macro_rules! define_row_math {
                 channel: usize,
                 rows: &mut RowTotals,
                 dm_row: &mut [f32],
-                dm_weights: [f32; 4], // [mean_w, edge_w, mse_w, hf_w]
+                dm_weights: MomentMapWeights<'_>,
             ) {
                 let zero = self.splat(0.0);
                 let one = self.splat(1.0);
@@ -1113,14 +1113,24 @@ macro_rules! define_row_math {
                         }
 
                         if EMIT_DIFFMAP {
-                            let base_err = l + self.splat(0.5) * pjnd;
-                            let edge_err = v1_det + v1_art + self.splat(0.5) * (blk_exc + rg);
-                            let mse_err = rae * rae;
-                            let hf_err = v2_hf_loss + self.splat(0.5) * v2_hf_mag_loss;
-                            let pix = self.splat(dm_weights[0]) * base_err
-                                + self.splat(dm_weights[1]) * edge_err
-                                + self.splat(dm_weights[2]) * mse_err
-                                + self.splat(dm_weights[3]) * hf_err;
+                            let pix = match dm_weights {
+                                MapRowWeights::Legacy(w) => {
+                                    let base_err = l + self.splat(0.5) * pjnd;
+                                    let edge_err = v1_det + v1_art + self.splat(0.5) * (blk_exc + rg);
+                                    let mse_err = rae * rae;
+                                    let hf_err = v2_hf_loss + self.splat(0.5) * v2_hf_mag_loss;
+                                    self.splat(w[0]) * base_err + self.splat(w[1]) * edge_err
+                                        + self.splat(w[2]) * mse_err + self.splat(w[3]) * hf_err
+                                }
+                                MapRowWeights::Sensitivity(w) => {
+                                    let mut terms = vals;
+                                    terms[14] = hd2 - hs2;
+                                    terms[16] = diff_dst - diff_src;
+                                    terms.into_iter().zip(w).fold(zero, |sum, (value, &weight)| {
+                                        sum + value * self.splat(weight)
+                                    })
+                                }
+                            };
                             let arr = pix.to_array();
                             for lane in 0..$n_valid {
                                 dm_row[x + lane] += arr[lane];
@@ -1438,7 +1448,7 @@ macro_rules! define_row_math {
                 out_dst: &mut [f32],
                 rows: &mut RowTotals,
                 dm_cell_row: &mut [f32],
-                ch_w: f32,
+                dm_weights: HaarMapWeights<'_>,
             ) {
                 let w0 = dst_top.len();
                 let out_len = out_dst.len();
@@ -1516,11 +1526,17 @@ macro_rules! define_row_math {
                         }
 
                         if EMIT_DIFFMAP {
-                            let cell_err = self.splat(ch_w)
-                                * (self.splat(0.5) * (hv_slot0 + d_slot1)
-                                    + (det_h + det_v + art_h + art_v) * half
-                                    + det_d
-                                    + art_d);
+                            let cell_err = match dm_weights {
+                                MapRowWeights::Legacy(weight) => self.splat(weight)
+                                    * (self.splat(0.5) * (hv_slot0 + d_slot1)
+                                        + (det_h + det_v + art_h + art_v) * half
+                                        + det_d + art_d),
+                                MapRowWeights::Sensitivity(w) => {
+                                    vals.into_iter().zip(w).fold(zero, |sum, (value, &weight)| {
+                                        sum + value * self.splat(weight)
+                                    })
+                                }
+                            };
                             let arr = cell_err.to_array();
                             for lane in 0..$n_valid {
                                 dm_cell_row[$base_out + lane] += arr[lane];
@@ -1660,7 +1676,7 @@ pub(super) trait Moments2Kernels: Copy + Send + Sync {
         channel: usize,
         rows: &mut RowTotals,
         dm_row: &mut [f32],
-        dm_weights: [f32; 4],
+        dm_weights: MomentMapWeights<'_>,
     );
     #[allow(clippy::too_many_arguments)]
     fn downsample_haar_chroma_row(
@@ -1703,7 +1719,7 @@ pub(super) trait Moments2Kernels: Copy + Send + Sync {
         out_dst: &mut [f32],
         rows: &mut RowTotals,
         dm_cell_row: &mut [f32],
-        ch_w: f32,
+        dm_weights: HaarMapWeights<'_>,
     );
 }
 
@@ -1889,7 +1905,7 @@ macro_rules! impl_moments2_kernels {
                 channel: usize,
                 rows: &mut RowTotals,
                 dm_row: &mut [f32],
-                dm_weights: [f32; 4],
+                dm_weights: MomentMapWeights<'_>,
             ) {
                 $(#[$attr])?
                 fn inner<const EMIT_DIFFMAP: bool>(
@@ -1901,7 +1917,7 @@ macro_rules! impl_moments2_kernels {
                     channel: usize,
                     rows: &mut RowTotals,
                     dm_row: &mut [f32],
-                    dm_weights: [f32; 4],
+                    dm_weights: MomentMapWeights<'_>,
                 ) {
                     $math(token).vertical_and_terms_warm_math::<EMIT_DIFFMAP>(
                         taps_bc,
@@ -2027,7 +2043,7 @@ macro_rules! impl_moments2_kernels {
                 out_dst: &mut [f32],
                 rows: &mut RowTotals,
                 dm_cell_row: &mut [f32],
-                ch_w: f32,
+                dm_weights: HaarMapWeights<'_>,
             ) {
                 $(#[$attr])?
                 fn inner<const EMIT_DIFFMAP: bool>(
@@ -2041,7 +2057,7 @@ macro_rules! impl_moments2_kernels {
                     out_dst: &mut [f32],
                     rows: &mut RowTotals,
                     dm_cell_row: &mut [f32],
-                    ch_w: f32,
+                    dm_weights: HaarMapWeights<'_>,
                 ) {
                     $math(token).downsample_haar_warm_math::<EMIT_DIFFMAP>(
                         ha_ref,
@@ -2053,7 +2069,7 @@ macro_rules! impl_moments2_kernels {
                         out_dst,
                         rows,
                         dm_cell_row,
-                        ch_w,
+                        dm_weights,
                     );
                 }
                 inner::<EMIT_DIFFMAP>(
@@ -2067,7 +2083,7 @@ macro_rules! impl_moments2_kernels {
                     out_dst,
                     rows,
                     dm_cell_row,
-                    ch_w,
+                    dm_weights,
                 );
             }
         }

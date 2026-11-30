@@ -75,6 +75,18 @@ pub enum DiffmapWeighting {
     /// deployable approximation of that gradient.
     #[cfg(feature = "custom-profiles")]
     ModelSensitivity(&'static [f64]),
+
+    /// Research-only signed attribution from the frozen B scorer. The map
+    /// sums first-order pool contributions over each visible scale footprint.
+    /// A positive value estimates damage. Use raw output for local edit ranking.
+    #[cfg(feature = "custom-profiles")]
+    BScoreSensitivity,
+
+    /// Research-only signed attribution for a linear loss on the 288 B inputs.
+    /// The supplied weights use the packed feature order, including fragility.
+    /// The comparison still returns the canonical B score.
+    #[cfg(feature = "custom-profiles")]
+    BLinearLossSensitivity(&'static [f32; 288]),
 }
 
 impl Default for DiffmapWeighting {
@@ -227,6 +239,10 @@ impl DiffmapWeighting {
             #[cfg(feature = "custom-profiles")]
             Self::ModelSensitivity(s) => {
                 model_sensitivity_weights(s, num_scales, include_edge_mse, include_hf)
+            }
+            #[cfg(feature = "custom-profiles")]
+            Self::BScoreSensitivity | Self::BLinearLossSensitivity(_) => {
+                unreachable!("B sensitivity is handled by Moments2")
             }
             Self::Balanced => {
                 let pw = PixelFeatureWeights {
@@ -680,6 +696,9 @@ fn normalize_weights(w: [f32; 3]) -> [f32; 3] {
 /// diffmap[i] = Σ_s blend_s × upsample(scale_error_s)[i]   (scale-blended)
 /// ```
 ///
+/// The research B sensitivity modes return signed loss attribution. Their
+/// values use first-order score contributions in place of this SSIM blend.
+///
 /// With trained weights: scale 0 gets ~6%, scales 1-3 get ~28-35% each
 /// (matching the trained model's emphasis on structural features).
 ///
@@ -804,6 +823,15 @@ impl crate::metric::Zensim {
                 options,
                 self.parallel(),
             );
+        }
+        #[cfg(feature = "custom-profiles")]
+        if matches!(
+            options.weighting,
+            DiffmapWeighting::BScoreSensitivity | DiffmapWeighting::BLinearLossSensitivity(_)
+        ) {
+            return Err(ZensimError::ModelForwardFailed {
+                reason: "score sensitivity diffmap requires ZensimProfile::B",
+            });
         }
         if precomputed.b_ref.is_some() {
             return Err(ZensimError::ModelLoadFailed {
@@ -957,7 +985,7 @@ impl crate::metric::Zensim {
     /// Compare planar linear RGB f32 against a precomputed reference, producing
     /// both a score and a per-pixel error map.
     ///
-    /// `planes` are `[R, G, B]`, each with at least `stride * height` elements.
+    /// `planes` are `[R, G, B]`, each containing all `width` samples of every row.
     /// `stride` is the number of f32 elements per row (≥ `width`).
     ///
     /// This avoids the interleave-to-RGBA overhead when the caller already has
@@ -992,19 +1020,7 @@ impl crate::metric::Zensim {
             return Err(ZensimError::DimensionMismatch);
         }
         crate::metric::check_within_max_pixels(width, height, self.max_pixels())?;
-        if stride < width {
-            return Err(ZensimError::InvalidStride);
-        }
-        // `stride * height` must fit in usize; reject overflow up front so
-        // downstream `y * stride + x` arithmetic cannot wrap on 32-bit.
-        let row_capacity = stride
-            .checked_mul(height)
-            .ok_or(ZensimError::ImageTooLarge)?;
-        for plane in &planes {
-            if plane.len() < row_capacity {
-                return Err(ZensimError::InvalidDataLength);
-            }
-        }
+        crate::metric::check_linear_planar_rows(planes, width, height, stride)?;
         if self.profile() == crate::ZensimProfile::B {
             let warm = precomputed
                 .b_ref
@@ -1022,6 +1038,15 @@ impl crate::metric::Zensim {
                 options,
                 self.parallel(),
             );
+        }
+        #[cfg(feature = "custom-profiles")]
+        if matches!(
+            options.weighting,
+            DiffmapWeighting::BScoreSensitivity | DiffmapWeighting::BLinearLossSensitivity(_)
+        ) {
+            return Err(ZensimError::ModelForwardFailed {
+                reason: "score sensitivity diffmap requires ZensimProfile::B",
+            });
         }
         if precomputed.b_ref.is_some() {
             return Err(ZensimError::ModelLoadFailed {
@@ -1484,6 +1509,43 @@ mod tests {
             dm.diffmap().iter().any(|v| *v > 0.0),
             "a real difference must leave mass in the map"
         );
+    }
+
+    #[test]
+    fn planar_diffmap_accepts_last_row_without_padding() {
+        let (w, h, stride) = (27, 19, 32);
+        let mut full = vec![0.25; stride * h];
+        full[2 * stride + 4] = 0.5;
+        let short = &full[..(h - 1) * stride + w];
+        let reference = vec![0.3; short.len()];
+        for profile in [ZensimProfile::A, ZensimProfile::B] {
+            let z = crate::Zensim::new(profile);
+            let pre = z
+                .precompute_reference_linear_planar([&reference; 3], w, h, stride)
+                .unwrap();
+            let score = |p| {
+                z.compute_with_ref_and_diffmap_linear_planar(
+                    &pre,
+                    [p; 3],
+                    w,
+                    h,
+                    stride,
+                    DiffmapWeighting::Trained,
+                )
+            };
+            let a = score(&full).unwrap();
+            let b = score(short).unwrap();
+            assert_eq!(a.score().to_bits(), b.score().to_bits());
+            assert_eq!(a.diffmap(), b.diffmap());
+            assert!(matches!(
+                score(&short[..short.len() - 1]),
+                Err(crate::ZensimError::InvalidDataLength)
+            ));
+            assert!(matches!(
+                z.precompute_reference_linear_planar([&reference; 3], w, h, w - 1),
+                Err(crate::ZensimError::InvalidStride)
+            ));
+        }
     }
 
     #[test]

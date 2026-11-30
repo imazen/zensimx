@@ -210,6 +210,7 @@ zenpng = { workspace = true, optional = true }
 sha2 = { version = "0.11.0", optional = true }
 
 [dev-dependencies]
+linear-srgb = { workspace = true, features = ["iec"] }
 # jxl-encoder-family perceptual diffmap, for the RD block-selection comparison
 # (rd_block_selection example). Matches the version zenavif deploys.
 butteraugli = "0.9.3"
@@ -487,3 +488,7 @@ required-features = ["training", "feature-regime-v2", "custom-profiles", "classi
 [[example]]
 name = "a_family_cost"
 required-features = ["custom-profiles", "training", "feature-regime-v2", "threads"]
+
+[[example]]
+name = "b_map_regions"
+required-features = ["custom-profiles"]

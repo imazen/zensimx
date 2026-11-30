@@ -12,6 +12,8 @@
 //!   steady-state heap allocations.
 
 mod kernels;
+#[cfg(feature = "custom-profiles")]
+mod sensitivity;
 
 use core::ops::Range;
 
@@ -1434,7 +1436,7 @@ impl WarmDstYRing {
         y_total: &mut RowTotals,
         dm_plane: &mut [f32],
         dm_y0: usize,
-        dm_weights: [f32; 4],
+        dm_weights: MomentMapWeights<'_>,
     ) {
         let Geometry { width, height } = self.geometry;
         if y < self.output.start.saturating_sub(RADIUS) || y >= self.output.end + RADIUS {
@@ -1553,7 +1555,7 @@ impl WarmDstSubRing {
         totals: &mut [RowTotals; 3],
         dm_plane: &mut [f32],
         dm_y0: usize,
-        dm_weights: [[f32; 4]; 3],
+        dm_weights: [MomentMapWeights<'_>; 3],
     ) {
         let Geometry { width, height } = self.geometry;
         if y < self.output.start.saturating_sub(RADIUS) || y >= self.output.end + RADIUS {
@@ -1688,7 +1690,7 @@ impl WarmCompareStrip {
                 &mut totals.groups[0][1],
                 dm_scales[0],
                 out_s0.start,
-                dm_cfg.per_scale[0][1],
+                dm_cfg.moments(0, 1),
             );
 
             let p0 = y0 % 2 == 1 || y0 == g0.height - 1;
@@ -1724,7 +1726,7 @@ impl WarmCompareStrip {
                         &mut self.pair_s1[slot1][c][RADIUS..RADIUS + g1.width],
                         &mut totals.groups[0][c],
                         dm_cell_s1,
-                        dm_cfg.haar_ch[0][ci],
+                        dm_cfg.haar(0, ci),
                     );
                 }
             } else {
@@ -1744,7 +1746,7 @@ impl WarmCompareStrip {
                 &mut totals.groups[1][1],
                 dm_scales[1],
                 out_s1.start,
-                dm_cfg.per_scale[1][1],
+                dm_cfg.moments(1, 1),
             );
 
             let p1 = y1 % 2 == 1 || y1 == g1.height - 1;
@@ -1780,7 +1782,7 @@ impl WarmCompareStrip {
                         &mut self.s2.dst_pixels[slot2][c][RADIUS..RADIUS + g2.width],
                         &mut totals.groups[1][c],
                         dm_cell_s2,
-                        dm_cfg.haar_ch[1][ci],
+                        dm_cfg.haar(1, ci),
                     );
                 }
             } else {
@@ -1799,7 +1801,7 @@ impl WarmCompareStrip {
                 &mut totals.groups[2],
                 dm_scales[2],
                 out_s2.start,
-                dm_cfg.per_scale[2],
+                core::array::from_fn(|c| dm_cfg.moments(2, c)),
             );
 
             let p2 = y2 % 2 == 1 || y2 == g2.height - 1;
@@ -1815,7 +1817,7 @@ impl WarmCompareStrip {
                 &mut totals.groups[3],
                 dm_scales[3],
                 out_s3.start,
-                dm_cfg.per_scale[3],
+                core::array::from_fn(|c| dm_cfg.moments(3, c)),
             );
         }
         debug_assert_eq!(self.s0_y.next_output, self.s0_y.output.end);
@@ -1842,14 +1844,42 @@ impl WarmBScratch {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
+pub(super) enum MapRowWeights<'a, Legacy, const N: usize> {
+    Legacy(Legacy),
+    #[cfg_attr(not(feature = "custom-profiles"), allow(dead_code))]
+    Sensitivity(&'a [f32; N]),
+}
+
+pub(super) type MomentMapWeights<'a> = MapRowWeights<'a, [f32; 4], 19>;
+pub(super) type HaarMapWeights<'a> = MapRowWeights<'a, f32, 6>;
+
+#[derive(Default)]
 struct WarmDiffmapWeights {
     per_scale: [[[f32; 4]; 3]; 4],
     haar_ch: [[f32; 2]; 2],
     scale_blend: [f32; 4],
+    #[cfg(feature = "custom-profiles")]
+    sensitivity: Option<sensitivity::PoolSensitivity>,
 }
 
 impl WarmDiffmapWeights {
+    fn moments(&self, scale: usize, channel: usize) -> MomentMapWeights<'_> {
+        #[cfg(feature = "custom-profiles")]
+        if let Some(sensitivity) = &self.sensitivity {
+            return MapRowWeights::Sensitivity(&sensitivity.moments[scale][channel]);
+        }
+        MapRowWeights::Legacy(self.per_scale[scale][channel])
+    }
+
+    fn haar(&self, scale: usize, channel: usize) -> HaarMapWeights<'_> {
+        #[cfg(feature = "custom-profiles")]
+        if let Some(sensitivity) = &self.sensitivity {
+            return MapRowWeights::Sensitivity(&sensitivity.haar[scale][channel]);
+        }
+        MapRowWeights::Legacy(self.haar_ch[scale][channel])
+    }
+
     fn from_options(options: DiffmapOptions) -> Self {
         let ch_rgb = match options.weighting {
             DiffmapWeighting::Trained => [0.10_f32, 0.80, 0.10],
@@ -1921,6 +1951,8 @@ impl WarmDiffmapWeights {
             per_scale,
             haar_ch,
             scale_blend,
+            #[cfg(feature = "custom-profiles")]
+            sensitivity: None,
         }
     }
 }
@@ -1934,8 +1966,32 @@ fn run_warm_walk<K: Moments2Kernels, D: ImageSource + Sync>(
     stop: Option<&dyn enough::Stop>,
 ) -> Result<(Vec<f64>, [f64; 3]), ZensimError> {
     let g = warm.geometry;
+    let total = run_warm_totals(math, warm, dst, scratch, parallel, stop)?;
+    let inv_n = 1.0 / (g[0].width * g[0].height) as f64;
+    let mean_offset =
+        core::array::from_fn(|c| (warm.ref_xyb_sums[c] - total.dst_xyb_sum[c]) * inv_n);
+    Ok((
+        pack_288_warm(&total, &g, &warm.scale_fragility),
+        mean_offset,
+    ))
+}
+
+fn run_warm_totals<K: Moments2Kernels, D: ImageSource + Sync>(
+    math: K,
+    warm: &WarmRefMoments2,
+    dst: RowFeed<'_, D>,
+    scratch: &mut WarmBScratch,
+    parallel: bool,
+    stop: Option<&dyn enough::Stop>,
+) -> Result<StripAcc, ZensimError> {
+    let g = warm.geometry;
     let ranges = strip_ranges(g[0].width, g[0].height);
-    scratch.ensure_strips(&g, ranges.len());
+    let strip_slots = if cfg!(feature = "threads") && parallel {
+        ranges.len()
+    } else {
+        1
+    };
+    scratch.ensure_strips(&g, strip_slots);
     let dummy_cfg = WarmDiffmapWeights::default();
 
     #[cfg(feature = "threads")]
@@ -1975,13 +2031,7 @@ fn run_warm_walk<K: Moments2Kernels, D: ImageSource + Sync>(
     for s in &strip_results? {
         total.merge(s);
     }
-    let inv_n = 1.0 / (g[0].width * g[0].height) as f64;
-    let mean_offset =
-        core::array::from_fn(|c| (warm.ref_xyb_sums[c] - total.dst_xyb_sum[c]) * inv_n);
-    Ok((
-        pack_288_warm(&total, &g, &warm.scale_fragility),
-        mean_offset,
-    ))
+    Ok(total)
 }
 
 fn apply_b_contrast_masking(diffmap: &mut [f32], ref_y: &CachedYScale, strength: f32) {
@@ -2105,6 +2155,21 @@ fn process_warm_diffmap_strip<K: Moments2Kernels, D: ImageSource + Sync>(
     ];
     let acc = strip.scan::<K, D, true>(math, warm, dst, r, stop, &mut slices, dm_cfg)?;
 
+    #[cfg(feature = "custom-profiles")]
+    if dm_cfg.sensitivity.is_some() {
+        for s in 0..4 {
+            sensitivity::distribute_cells(
+                &local_dm[s][..lens[s]],
+                g[s].width,
+                fused_strip,
+                w0,
+                sh0,
+                1 << s,
+            );
+        }
+        return Ok(acc);
+    }
+
     let strip_heights = [sh0, out_s1.len(), out_s2.len(), out_s3.len()];
     for s in 0..4 {
         upsample_pow2x_into_diffmap(
@@ -2147,6 +2212,42 @@ fn run_warm_diffmap_walk<K: Moments2Kernels, D: ImageSource + Sync>(
     let (w0, h0) = (g[0].width, g[0].height);
     let ranges = strip_ranges(w0, h0);
     let dm_cfg = WarmDiffmapWeights::from_options(options);
+    #[cfg(feature = "custom-profiles")]
+    let dm_cfg = if matches!(
+        options.weighting,
+        DiffmapWeighting::BScoreSensitivity | DiffmapWeighting::BLinearLossSensitivity(_)
+    ) {
+        if options.masking_strength.is_some()
+            || options.sqrt
+            || options.guided_coarse_redistribution
+        {
+            return Err(ZensimError::ModelForwardFailed {
+                reason: "profile B score sensitivity requires a raw signed map",
+            });
+        }
+        let mut scratch = WarmBScratch::default();
+        let total = run_warm_totals(math, warm, dst, &mut scratch, parallel, stop)?;
+        let pool = match options.weighting {
+            DiffmapWeighting::BScoreSensitivity => {
+                sensitivity::PoolSensitivity::for_candidate(&total, warm)?
+            }
+            DiffmapWeighting::BLinearLossSensitivity(weights) => {
+                sensitivity::PoolSensitivity::from_loss_gradient(
+                    &total,
+                    warm,
+                    weights.map(f64::from),
+                )?
+            }
+            _ => unreachable!(),
+        };
+        WarmDiffmapWeights {
+            sensitivity: Some(pool),
+            ..dm_cfg
+        }
+    } else {
+        dm_cfg
+    };
+
     let mut fused = vec![0.0_f32; w0 * h0];
     let mut total = StripAcc::default();
 
