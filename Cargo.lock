@@ -5976,6 +5976,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zensim-rev8"
+version = "0.1.0"
+dependencies = [
+ "archmage",
+ "bytemuck",
+ "libm",
+ "linear-srgb",
+ "magetypes",
+ "rayon",
+ "serde_json",
+ "zenpixels",
+ "zenpredict",
+]
+
+[[package]]
 name = "zensim-train-core"
 version = "0.0.1"
 dependencies = [

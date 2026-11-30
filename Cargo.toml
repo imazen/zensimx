@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["zensim", "zensim-experimental", "zensim-validate", "zensim-regress", "zensim-wasm-tests", "zensim-train-core", "zensim-train-gpu"]
+members = ["zensim", "zensim-experimental", "zensim-rev8", "zensim-validate", "zensim-regress", "zensim-wasm-tests", "zensim-train-core", "zensim-train-gpu"]
 # Internal sibling-required research tooling. These crates path-dep AGPL codec
 # siblings (zenjpeg/zenwebp/zenavif/zenjxl/zenpng), zenanalyze, and a local
 # butteraugli fork that only exist on dev machines with the full ~/work/zen

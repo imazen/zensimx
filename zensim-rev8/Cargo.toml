@@ -1,0 +1,30 @@
+[package]
+name = "zensim-rev8"
+version = "0.1.0"
+description = "Native-width SIMD research extractors and scorers for symmetric and directed Moments2"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = ["std", "threads", "avx512"]
+std = ["archmage/std", "magetypes/std", "linear-srgb/std"]
+threads = ["std", "dep:rayon"]
+avx512 = ["archmage/avx512", "magetypes/avx512"]
+
+[dependencies]
+archmage = { workspace = true }
+magetypes = { workspace = true }
+libm = { workspace = true }
+linear-srgb = { workspace = true }
+zenpredict = { workspace = true }
+zenpixels = { workspace = true }
+bytemuck = { workspace = true }
+rayon = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
