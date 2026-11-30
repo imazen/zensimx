@@ -2079,38 +2079,59 @@ fn apply_b_contrast_masking(diffmap: &mut [f32], ref_y: &CachedYScale, strength:
     }
 }
 
-fn upsample_pow2x_into_diffmap(
+/// Blend a scale in fixed-width cells, with partial cells at the image edges.
+fn blend_warm_diffmap_scale<const FACTOR: usize>(
     src: &[f32],
     src_w: usize,
-    src_h: usize,
     dst: &mut [f32],
     dst_w: usize,
-    dst_h: usize,
-    factor: usize,
     weight: f32,
 ) {
     if weight <= 0.0 {
         return;
     }
-    if factor == 1 {
-        for (d, &s) in dst.iter_mut().zip(src.iter()) {
-            *d += s * weight;
+    debug_assert_eq!(src_w, dst_w.div_ceil(FACTOR));
+    debug_assert_eq!(src.len() / src_w, (dst.len() / dst_w).div_ceil(FACTOR));
+    for (src_row, dst_rows) in src.chunks_exact(src_w).zip(dst.chunks_mut(FACTOR * dst_w)) {
+        for dst_row in dst_rows.chunks_exact_mut(dst_w) {
+            let (cells, tail) = dst_row.as_chunks_mut::<FACTOR>();
+            for (cell, &src_value) in cells.iter_mut().zip(src_row) {
+                let value = src_value * weight;
+                for pixel in cell {
+                    *pixel += value;
+                }
+            }
+            if !tail.is_empty() {
+                let value = src_row[cells.len()] * weight;
+                for pixel in tail {
+                    *pixel += value;
+                }
+            }
         }
-        return;
     }
-    for sy in 0..src_h {
-        let dy0 = sy * factor;
-        if dy0 >= dst_h {
-            break;
-        }
-        let dy1 = (dy0 + factor).min(dst_h);
-        let src_row = &src[sy * src_w..(sy + 1) * src_w];
-        let copy_w = (src_w * factor).min(dst_w);
-        for dy in dy0..dy1 {
-            let dst_row = &mut dst[dy * dst_w..dy * dst_w + copy_w];
-            crate::streaming::upsample_row_powx_add(src_row, dst_row, factor, weight);
+}
+
+#[test]
+fn warm_diffmap_scale_blend_preserves_clipped_footprints() {
+    fn check<const FACTOR: usize>() {
+        let (w, h) = (19_usize, 11_usize);
+        let src_w = w.div_ceil(FACTOR);
+        let src_h = h.div_ceil(FACTOR);
+        let src: Vec<f32> = (0..src_w * src_h).map(|i| i as f32 - 37.0).collect();
+        let mut dst: Vec<f32> = (0..w * h).map(|i| i as f32 * 0.01).collect();
+        let before = dst.clone();
+        let weight = 0.28;
+        blend_warm_diffmap_scale::<FACTOR>(&src, src_w, &mut dst, w, weight);
+        for (i, (actual, before)) in dst.into_iter().zip(before).enumerate() {
+            let cell = (i / w / FACTOR) * src_w + (i % w / FACTOR);
+            assert_eq!(actual.to_bits(), (before + src[cell] * weight).to_bits());
         }
     }
+
+    check::<1>();
+    check::<2>();
+    check::<4>();
+    check::<8>();
 }
 
 type DiffmapWalkOut = Result<(Vec<f64>, [f64; 3], Vec<f32>), ZensimError>;
@@ -2170,19 +2191,11 @@ fn process_warm_diffmap_strip<K: Moments2Kernels, D: ImageSource + Sync>(
         return Ok(acc);
     }
 
-    let strip_heights = [sh0, out_s1.len(), out_s2.len(), out_s3.len()];
-    for s in 0..4 {
-        upsample_pow2x_into_diffmap(
-            &local_dm[s][..lens[s]],
-            g[s].width,
-            strip_heights[s],
-            fused_strip,
-            w0,
-            sh0,
-            1usize << s,
-            dm_cfg.scale_blend[s],
-        );
-    }
+    let [blend0, blend1, blend2, blend3] = dm_cfg.scale_blend;
+    blend_warm_diffmap_scale::<1>(&local_dm[0][..lens[0]], w0, fused_strip, w0, blend0);
+    blend_warm_diffmap_scale::<2>(&local_dm[1][..lens[1]], g[1].width, fused_strip, w0, blend1);
+    blend_warm_diffmap_scale::<4>(&local_dm[2][..lens[2]], g[2].width, fused_strip, w0, blend2);
+    blend_warm_diffmap_scale::<8>(&local_dm[3][..lens[3]], g[3].width, fused_strip, w0, blend3);
     if options.masking_strength.is_none() {
         if options.sqrt {
             for v in &mut *fused_strip {
