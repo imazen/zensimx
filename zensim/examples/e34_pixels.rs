@@ -81,7 +81,7 @@ fn source_plan(info: &zenpng::PngInfo) -> Option<(zenpixels::Primaries, zenpixel
         let id = zenpixels::icc::IccIdentification::from_icc(icc)?;
         if !id.is_srgb()
             || !matches!(
-                id.valid_use,
+                id.valid_use(),
                 zenpixels::icc::IdentificationUse::MatrixTrcSubstitution
             )
         {
