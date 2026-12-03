@@ -21,7 +21,7 @@
 #   ~80 MB base + ~50 MB python deps + ~20 MB binaries + 54 KB bake
 #   + ~60 MB val parquets = ~210 MB total.
 
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:25.10 AS runtime
 
 LABEL org.opencontainers.image.title="zensim-stats"
 LABEL org.opencontainers.image.description="Run the full Mohammadi panel + per-band + monotonicity + cross-codec eval on the shipped zensim PreviewV0_3 bake."
