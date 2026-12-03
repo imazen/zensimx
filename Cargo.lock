@@ -5954,7 +5954,7 @@ name = "zensim-regress"
 version = "0.4.0"
 dependencies = [
  "archmage",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytemuck",
  "codec-corpus",
  "enough",
