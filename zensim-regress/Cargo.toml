@@ -60,7 +60,7 @@ taffy-backend = ["_internal_api"]
 # (RenderConfig::backend, default Taffy). The hand-written native solver
 # remains compiled and selectable via `Backend::Native` for A/B. taffy has
 # no painting/codecs; default-features off keeps it to flexbox+grid+std.
-taffy = { version = "0.12.1", default-features = false, features = ["flexbox", "grid", "std", "taffy_tree"] }
+taffy = { version = "0.16.1", default-features = false, features = ["flexbox", "grid", "std", "taffy_tree"] }
 zensim = { workspace = true, default-features = false, features = ["classification", "custom-profiles"] }
 archmage = { workspace = true, features = ["testable_dispatch"], optional = true }
 # Pixel ops backend — `image`-crate-free. zenresize for resampling,
@@ -84,7 +84,7 @@ bytemuck = { workspace = true }
 linear-srgb = { workspace = true }
 seahash = "4.1.0"
 thiserror = { workspace = true }
-base64 = "0.22.1"
+base64 = "0.23.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fs2 = "0.4.3"
