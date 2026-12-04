@@ -1,5 +1,5 @@
 # The admitted E34 runtime already contains pinned Python wheels and native tools.
-FROM ghcr.io/imazen/zenfleet-worker@sha256:1cc5ab665d53025d320e5d15cd6a833c53afb395775583334f7c8e07c122efd0
+FROM ghcr.io/imazen/zenfleet-worker@sha256:6323db915f6460bc17028afa32d7b7fcf35690113a1649a544d8f768d72bc7c1
 ARG FIT_PROGRAM_SHA
 # The cached parent lacks GNU time; resource receipts require it at runtime.
 RUN mkdir -p /var/tmp/e36-image && \
