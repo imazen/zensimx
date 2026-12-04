@@ -220,7 +220,7 @@ butteraugli = "0.9.3"
 # Dev-dep only: no effect on the published dependency graph. Default features
 # (no `rayon`) = what a consumer gets; the threaded variant is priced by
 # `zensim-bench`'s `ssim2_speed_bar` bench under its `ssim2-rayon` feature.
-fast-ssim2 = { version = "0.8.2", default-features = false, features = ["imgref"] }
+fast-ssim2 = { version = "0.9.1", default-features = false, features = ["imgref"] }
 imgref = { workspace = true }
 image = { workspace = true }
 archmage = { workspace = true, features = ["testable_dispatch"] }

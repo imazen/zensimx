@@ -34,7 +34,7 @@ gpu-cpu  = ["dep:cubecl", "cubecl/cpu"]
 
 [dependencies]
 zensim-train-core = { path = "../zensim-train-core" }
-cubecl = { version = "0.10.0-pre.4", default-features = false, features = ["std"], optional = true }
+cubecl = { version = "0.12.0-pre.3", default-features = false, features = ["std"], optional = true }
 
 [lints.clippy]
 uninlined_format_args = "allow"

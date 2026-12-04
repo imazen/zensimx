@@ -40,7 +40,7 @@ magetypes = { workspace = true }
 image = { workspace = true }
 rayon = { workspace = true }
 csv = "1"
-calamine = "0.34"
+calamine = "0.39"
 clap = { version = "4", features = ["derive"] }
 chrono = "0.4"
 glob = "0.3"
@@ -58,8 +58,8 @@ anyhow = "1"
 memmap2 = "0.9.10"
 memchr = "2.8.0"
 fast-float2 = "0.2.3"
-parquet = { version = "59.1.0", default-features = false, features = ["arrow", "zstd"] }
-arrow = { version = "59.1.0", default-features = false }
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd"] }
+arrow = { version = "60.2.0", default-features = false }
 # --manifest reproduce-this input mode for zensim_mlp_train (train_manifest.rs).
 toml = "1.1.2"
 serde = { version = "1.0.228", features = ["derive"] }
