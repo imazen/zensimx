@@ -216,16 +216,16 @@ fn bench_compute(c: &mut Criterion) {
 }
 
 fn write_ppm(pixels: &[[u8; 3]], w: usize, h: usize, path: &std::path::Path) {
-    use zenpnm::Unstoppable;
-    let flat: &[u8] = bytemuck::cast_slice(pixels);
-    let encoded = zenpnm::encode_ppm(
-        flat,
-        w as u32,
-        h as u32,
-        zenpnm::PixelLayout::Rgb8,
-        Unstoppable,
-    )
-    .expect("PPM encode failed");
+    use zenpnm::zenpixels::{PixelFormat, PixelView};
+    use zenpnm::{PnmVariant, Unstoppable, encode_pnm_variant};
+
+    let width = u32::try_from(w).expect("PPM width exceeds u32");
+    let height = u32::try_from(h).expect("PPM height exceeds u32");
+    let format = PixelFormat::RGB8_SRGB;
+    let view = PixelView::from_bytes(pixels.as_flattened(), width, height, &format)
+        .expect("invalid PPM raster");
+    let encoded =
+        encode_pnm_variant(view, PnmVariant::BinaryPpm, Unstoppable).expect("PPM encode failed");
     std::fs::write(path, &encoded).expect("write PPM failed");
 }
 
