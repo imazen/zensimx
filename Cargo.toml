@@ -50,7 +50,7 @@ image = "0.25"
 rayon = "1.10"
 imgref = "1.12.3"
 rgb = { version = "0.8.53", default-features = false, features = ["bytemuck"] }
-linear-srgb = { version = "0.6.12", default-features = false, features = ["std"] }
+linear-srgb = { version = "0.7.1", default-features = false, features = ["std"] }
 codec-corpus = "1.0.3"
 # Retained paired rounds and explicit worker ownership in resource admission.
 # Historical results retain their recorded zenbench revision.
